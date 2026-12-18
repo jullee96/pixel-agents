@@ -12,6 +12,7 @@
 import { CHAR_FRAME_H } from '../../../core/src/assets/constants.js';
 import type { CharacterColor, CharacterPixelEdits } from '../../../core/src/characterProfiles.js';
 import { DEFAULT_COLORS } from './art/artColors.js';
+import { isCatBody } from './cats.js';
 import { colorKey, hexLum, hexToRgb, lum, rgbHex, rgbToHsl, tintPixels } from './color.js';
 import { CLOTHES_COLOR_KEYS } from './repeatClothes.js';
 import { cellAt, isOpaque, SHEET_H, SHEET_W } from './sheet.js';
@@ -137,6 +138,12 @@ export class CharacterRenderer {
 
   private source(art: Art | null): Uint8ClampedArray | undefined {
     return art ? this.wardrobe.art.get(art.path) : undefined;
+  }
+
+  /** Pixels tinted the way the profile's body is (fork feature: a cat's extra poses in its fur). */
+  tintLikeBody(p: RenderProfile, key: string, src: Uint8ClampedArray): Uint8ClampedArray {
+    const cv = this.colorOf(p, 'skin');
+    return cv ? this.tint(key, src, cv, colorArt(p, 'skin')?.path ?? null) : src;
   }
 
   private tint(key: string, src: Uint8ClampedArray, cv: CharacterColor, swapsOf: string | null) {
@@ -351,7 +358,8 @@ export class CharacterRenderer {
       over(d, px, layer.behind ? drawn.get(layer.behind) : undefined);
       drawn.set(layer.pix, px);
     }
-    if (!opts.only && opts.props !== false) {
+    // A cat (fork feature) has no glasses or paper to read with.
+    if (!opts.only && opts.props !== false && !isCatBody(p.body)) {
       if (!eyeShape(p).bare) over(d, this.wardrobe.art.get(PROPS.glasses)!);
       over(d, this.wardrobe.art.get(PROPS.paper)!);
     }

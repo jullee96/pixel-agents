@@ -13,6 +13,7 @@ import {
   DEFAULT_EYE_ROWS,
   pixId,
 } from '../../../core/src/characterProfiles.js';
+import { isCatBody } from './cats.js';
 import { eyeArt, partArt, type Underwear, type Wardrobe } from './wardrobe.js';
 
 /** Profile fields that hold a part id. */
@@ -374,6 +375,8 @@ function layerArt(p: RenderProfile, layer: LayerDef): Art | null {
 /** The art a layer draws on this profile, or null when it doesn't show (underwear covered). */
 export function shownArt(p: RenderProfile, layer: LayerDef): Art | null {
   if (layer.when && !wornUnder(p)[layer.when]) return null;
+  // Fork feature: a cat wears nothing but its fur.
+  if (isCatBody(p.body) && layer.pix !== 'body') return null;
   return layerArt(p, layer);
 }
 

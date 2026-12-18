@@ -12,11 +12,12 @@ import type { CharacterDirectionSprites } from '../../../core/src/assets/types.j
 import type { CharacterProfile } from '../../../core/src/characterProfiles.js';
 import { CAST_OFFICE_SYNC_MS } from '../constants.js';
 import { adjustSprite } from '../office/colorize.js';
-import { setCharacterTemplates } from '../office/sprites/spriteData.js';
+import { setCatExtras, setCharacterTemplates } from '../office/sprites/spriteData.js';
 import type { CastState } from './cast.js';
+import { isCatBody } from './cats.js';
 import type { CharacterRenderer } from './renderer.js';
 import { repeatHueTurn, withRepeatClothes } from './repeatClothes.js';
-import { SHEET_W } from './sheet.js';
+import { SHEET_H, SHEET_W } from './sheet.js';
 import { canBlink } from './slots.js';
 
 /** A composed 128x96 character sheet as the office's per-direction frame sprites. */
@@ -71,6 +72,39 @@ function hueTurned(sprites: CharacterDirectionSprites, repeat: number): Characte
   return { down: turn(sprites.down), up: turn(sprites.up), right: turn(sprites.right) };
 }
 
+/** The cats' untinted extra-pose rows by body id, handed in once decoded (castStore). */
+let catRows: ((body: string) => Uint8ClampedArray | undefined) | null = null;
+
+/** Where the cats' extra poses come from (fork feature); the office re-syncs to show them. */
+export function setCatExtraRows(source: (body: string) => Uint8ClampedArray | undefined): void {
+  catRows = source;
+  schedule(0);
+}
+
+/** Each cat profile's extra-pose frames, converted once per profile snapshot. */
+const catConverted = new WeakMap<CharacterProfile, string[][][]>();
+
+/** A cat profile's extra poses (CAT_EXTRA_FRAMES) as office sprites; null for anyone else. */
+function catExtraSprites(
+  renderer: CharacterRenderer,
+  profile: CharacterProfile,
+): string[][][] | null {
+  if (!isCatBody(profile.body)) return null;
+  const cached = catConverted.get(profile);
+  if (cached) return cached;
+  const row = catRows?.(profile.body!);
+  if (!row) return null;
+  // Lay the rows in a sheet's first two and read them as its down and up rows: the poses,
+  // then the side walk, each 32px frame two 16px ones side by side.
+  const sheet = new Uint8ClampedArray(SHEET_W * SHEET_H * 4);
+  sheet.set(renderer.tintLikeBody(profile, `catextra|${profile.body}`, row));
+  const { down, up } = sheetToOfficeSprites(sheet);
+  const wide = [0, 1, 2].map((i) => up[2 * i].map((line, y) => [...line, ...up[2 * i + 1][y]]));
+  const frames = [...down, ...wide];
+  catConverted.set(profile, frames);
+  return frames;
+}
+
 /** `worn`'s sprites with the eyes shut, or null when `profile` can't blink. */
 function blinkSprites(
   renderer: CharacterRenderer,
@@ -90,6 +124,11 @@ function sync(): void {
   const { renderer, profiles } = source.getState();
   if (!renderer || !profiles.length) return;
   const sprites = profiles.map((p) => officeSpritesOf(renderer.sheet(p)));
+  // Fork feature: a cat's extra poses, in its fur colours.
+  setCatExtras((palette) => {
+    const profile = profiles[palette];
+    return profile ? catExtraSprites(renderer, profile) : null;
+  });
   // The repeats are drawn from this same cast, so they never fall out of step.
   setCharacterTemplates([...sprites, ...external], (palette, repeat, blink) => {
     const profile = profiles[palette];

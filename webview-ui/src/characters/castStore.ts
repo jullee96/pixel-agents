@@ -10,7 +10,9 @@ import { useSyncExternalStore } from 'react';
 import type { WardrobeItem } from '../../../core/src/wardrobeItems.js';
 import { transport } from '../transport/index.js';
 import { type CastState, CastStore } from './cast.js';
+import { catExtraPixels, loadCatExtras } from './catExtras.js';
 import { decodeItemPng, loadWardrobe } from './loadWardrobe.js';
+import { setCatExtraRows } from './officeSprites.js';
 import { CharacterRenderer } from './renderer.js';
 import { type ItemArt, type Wardrobe, withItems } from './wardrobe.js';
 
@@ -69,6 +71,8 @@ function refreshRenderer(): void {
   castStore.setRenderer(new CharacterRenderer(withItems(wardrobe, art)));
 }
 
+// Fork feature: the cats' extra poses, for the office.
+void loadCatExtras().then(() => setCatExtraRows(catExtraPixels));
 void loadWardrobe().then((w) => {
   wardrobe = w;
   refreshRenderer();
