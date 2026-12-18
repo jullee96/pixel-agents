@@ -349,3 +349,37 @@ describe('transcriptParser: teammate spawn results (new-harness implicit teams)'
     expect(agent.isTeamLead).toBeUndefined();
   });
 });
+
+describe('transcriptParser: a turn an API error ended (usage limit)', () => {
+  it('ends the turn when no StopFailure hook comes, even mid-turn with hooks on', () => {
+    setHookProvider(claudeProvider);
+    const agents = new AgentStateStore();
+    const agent = createTestAgent({ hookDelivered: true, turnActive: true, hadToolsInTurn: true });
+    agents.set(1, agent);
+    const statuses: unknown[] = [];
+    agents.on('broadcast', (msg) => {
+      const m = msg as Record<string, unknown>;
+      if (m.type === 'agentStatus') statuses.push(m.status);
+    });
+    vi.useFakeTimers();
+    try {
+      processTranscriptLine(
+        1,
+        JSON.stringify({
+          type: 'assistant',
+          isApiErrorMessage: true,
+          error: 'rate_limit',
+          message: { model: '<synthetic>', content: [{ type: 'text', text: 'limit reached' }] },
+        }),
+        agents,
+        new Map(),
+        new Map(),
+      );
+      vi.advanceTimersByTime(5000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(statuses).toEqual(['waiting']);
+    expect(agent.turnActive).toBe(false);
+  });
+});

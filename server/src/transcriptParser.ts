@@ -373,6 +373,10 @@ export function processTranscriptLine(
         if (hasNonExemptTool && !agent.hookDelivered && !agent.leadAgentId) {
           startPermissionTimer(agentId, agents, permissionTimers, exemptTools());
         }
+      } else if (record.isApiErrorMessage === true) {
+        // Fork: an API error (a usage limit, say) ended the turn, and such a turn writes no
+        // turn_duration. Its StopFailure hook cancels this timer; it ends the turn if none comes.
+        startWaitingTimer(agentId, TEXT_IDLE_DELAY_MS, agents, waitingTimers);
       } else if (blocks.some((b) => b.type === 'text') && !agent.hadToolsInTurn) {
         // Text-only response in a turn that hasn't used any tools.
         // turn_duration handles tool-using turns reliably but is never
