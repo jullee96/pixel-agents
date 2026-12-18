@@ -174,9 +174,11 @@ export function OfficeCanvas({
           officeState.floorFocus = null;
           officeState.cameraFollowId = null;
           const layout = officeState.getLayout();
-          const fit = Math.floor(
-            Math.min(w / (layout.cols * TILE_SIZE), h / (floor.rows * TILE_SIZE)),
-          );
+          const byW = w / (layout.cols * TILE_SIZE);
+          const byH = h / (floor.rows * TILE_SIZE);
+          // Fork: a portrait screen (a phone) may run up to twice its width sideways,
+          // panned by a finger: fitting the width alone leaves a floor tiny.
+          const fit = Math.floor(h > w ? Math.min(byH, 2 * byW) : Math.min(byW, byH));
           officeState.floorCameraTarget = {
             x: (layout.cols * TILE_SIZE) / 2,
             y: (floor.row + floor.rows / 2) * TILE_SIZE,

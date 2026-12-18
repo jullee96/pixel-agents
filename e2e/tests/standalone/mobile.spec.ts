@@ -26,11 +26,12 @@ async function launchFromCard(page: Page, workspaceDir: string) {
   await page.getByRole('button', { name: path.basename(workspaceDir), exact: true }).tap();
 }
 
-/** The page currently showing, read off the view toggle's title. */
+/** The page currently showing, read off the view toggle (fork: it shows on the
+ *  terminal page only, as the way back to the office). */
 async function expectView(page: Page, view: 'office' | 'terminal') {
-  await expect(
-    page.getByTitle(view === 'office' ? 'Show terminal' : 'Show office', { exact: true }),
-  ).toBeVisible();
+  const back = page.getByTitle('Show office', { exact: true });
+  if (view === 'terminal') await expect(back).toBeVisible();
+  else await expect(back).toBeHidden();
 }
 
 /** A horizontal one-finger drag from (x0, y) to (x1, y), as TouchEvents

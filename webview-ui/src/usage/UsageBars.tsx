@@ -328,14 +328,17 @@ export function UsageBars({ limits: providerLimits, providerName, mobile }: Usag
 
   return (
     <div
-      className={`usage-card absolute z-10 ${mobile ? 'mobile-safe-top' : 'top-8'}`}
+      className={`usage-card absolute z-10 ${mobile ? 'mobile-safe-top' : 'top-8'} ${
+        mobile && folded ? 'usage-card-compact' : ''
+      }`}
       style={{ left: USAGE_BARS_LEFT_PX }}
       title={freshnessLabel(limits?.updatedAt, now, providerName)}
     >
       <button type="button" className="usage-head" onClick={toggle} aria-expanded={!folded}>
         <span className="usage-logo" aria-hidden />
         <span className="usage-provider" data-no-translate>
-          {providerName}
+          {/* Fork: a folded phone card names the account only (the provider is the logo). */}
+          {!(mobile && folded && account) && providerName}
           {account && <span className="usage-acct-cur">{account.name}</span>}
         </span>
         {folded && (

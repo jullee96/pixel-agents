@@ -10,7 +10,7 @@ import {
   type ConversationSearchScope,
 } from '../conversations/ConversationList.js';
 import type { OfficeState } from '../office/engine/officeState.js';
-import { showFloors, writePicked } from '../office/floors.js';
+import { readPicked, showFloors, writePicked } from '../office/floors.js';
 import type { SwipePanel } from './useEdgeSwipe.js';
 import { useEdgeSwipe } from './useEdgeSwipe.js';
 
@@ -59,7 +59,7 @@ function FloorSection({
   onPicked: () => void;
 }) {
   const floors = officeState.getLayout().floors ?? [];
-  const [picked, setPicked] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>(readPicked);
   if (floors.length === 0) return null;
   const pick = (labels: string[]) => {
     const shown = showFloors(officeState, officeState.getLayout(), labels);

@@ -27,17 +27,22 @@ export function AgentNotices({
   officeState,
   agentTools,
   onOpen,
+  mobile = false,
 }: {
   officeState: OfficeState;
   agentTools: Record<number, ToolActivity[]>;
   onOpen: (agentId: number) => void;
+  /** Fork: a phone: across the screen under the top bar, not beside the desktop's sidebar. */
+  mobile?: boolean;
 }) {
   const notices = useAgentNotices();
   if (notices.length === 0) return null;
   return (
     <div
-      className="absolute top-8 z-30 flex flex-col gap-6 w-[260px] pointer-events-none"
-      style={{ right: TERMINAL_SIDEBAR_WIDTH_PX + 8 }}
+      className={`absolute z-30 flex flex-col gap-6 pointer-events-none ${
+        mobile ? 'notices-mobile' : 'top-8 w-[260px]'
+      }`}
+      style={mobile ? undefined : { right: TERMINAL_SIDEBAR_WIDTH_PX + 8 }}
     >
       {notices.slice(0, MAX_SHOWN).map((n) => {
         const kind = KIND[n.kind];

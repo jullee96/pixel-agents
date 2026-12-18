@@ -125,8 +125,10 @@ export function MobileShell({
           </div>
         </div>
 
-        {/* View toggle — pinned outside the track so it never slides. */}
-        {terminalAvailable && (
+        {/* View toggle — pinned outside the track so it never slides. Fork: only on the
+            terminal page (the way back); the office reaches a terminal through an
+            agent's card and chat, and the corner stays free for the building chip. */}
+        {terminalAvailable && shell.view === 'terminal' && (
           <div className="absolute mobile-safe-top right-8 z-40">
             {/* Square, like the menu button opposite it: same size, inset
                 and border, the icon centred. */}
@@ -134,10 +136,10 @@ export function MobileShell({
               size="icon_lg"
               className="border-border! shadow-pixel"
               onClick={shell.toggleView}
-              title={shell.view === 'office' ? 'Show terminal' : 'Show office'}
-              aria-label={shell.view === 'office' ? 'Show terminal' : 'Show office'}
+              title="Show office"
+              aria-label="Show office"
             >
-              <PixelIcon name={shell.view === 'office' ? 'terminal' : 'office'} />
+              <PixelIcon name="office" />
             </Button>
           </div>
         )}

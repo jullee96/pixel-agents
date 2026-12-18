@@ -13,12 +13,23 @@ export function readPicked(): string[] {
   }
 }
 
+const pickedListeners = new Set<(labels: string[]) => void>();
+
+/** Fork: told of every pick, so the minimap's chip follows the phone menu's. */
+export function onFloorsPicked(listener: (labels: string[]) => void): () => void {
+  pickedListeners.add(listener);
+  return () => {
+    pickedListeners.delete(listener);
+  };
+}
+
 export function writePicked(labels: string[]): void {
   try {
     localStorage.setItem(PICKED_KEY, JSON.stringify(labels));
   } catch {
     // private window: it just won't be remembered
   }
+  for (const l of pickedListeners) l(labels);
 }
 
 /** Show these floors alone (none = all): the office fits the rows from the first to the

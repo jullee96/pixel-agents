@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import type { OfficeState } from '../office/engine/officeState.js';
-import { readPicked, showFloors, writePicked } from '../office/floors.js';
+import { onFloorsPicked, readPicked, showFloors, writePicked } from '../office/floors.js';
 import type { Floor, OfficeLayout } from '../office/types.js';
 import { TILE_SIZE } from '../office/types.js';
 import { Button } from './ui/Button.js';
@@ -107,6 +107,8 @@ export function BuildingMinimap({
   useEffect(() => {
     if (hasFloors) setPicked(showFloors(officeState, officeState.getLayout(), readPicked()));
   }, [hasFloors, officeState]);
+  // Fork: a pick made elsewhere (the phone menu) relabels the chip.
+  useEffect(() => onFloorsPicked(setPicked), []);
   if (!floors?.length) return null;
   if (folded && !mobile) return null;
 

@@ -785,7 +785,12 @@ function App() {
               at z 0 — so every piece of UI over the office (zoom buttons,
               toolbar, cards, editor panels) always draws above them. */}
           <div className="absolute inset-0 z-0 pointer-events-none">
-            <AgentNotices officeState={officeState} agentTools={agentTools} onOpen={openChat} />
+            <AgentNotices
+              officeState={officeState}
+              agentTools={agentTools}
+              onOpen={openChat}
+              mobile={isMobile}
+            />
             <ToolOverlay
               officeState={officeState}
               agents={agents}
