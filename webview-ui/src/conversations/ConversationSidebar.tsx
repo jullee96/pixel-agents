@@ -2,7 +2,9 @@ import type { TabStatus } from '../components/AgentCard.js';
 import { Button } from '../components/ui/Button.js';
 import { CONVERSATION_SIDEBAR_WIDTH_PX, SIDE_PANEL_CONTENT_SHIFT_PX } from '../constants.js';
 import { useSlidePanel } from '../hooks/useSlidePanel.js';
+import type { OfficeState } from '../office/engine/officeState.js';
 import { ConversationList, type ConversationSearchScope } from './ConversationList.js';
+import { TeamPanel } from './TeamPanel.js';
 
 /**
  * Left-docked home of the recent conversations (ConversationList) on the
@@ -26,6 +28,14 @@ interface ConversationSidebarProps {
   onToggleSettings: () => void;
   /** Open the conversation search. */
   onSearch?: (scope: ConversationSearchScope) => void;
+  /** The team panel's inputs (fork feature). */
+  officeState: OfficeState;
+  agents: number[];
+  onOpenChat: (agentId: number) => void;
+  /** Fork: a right-click on a team row opens that agent's menu (at the pointer). */
+  onAgentMenu?: (agentId: number, x: number, y: number) => void;
+  /** Fold the panel away (fork: a button on the panel itself, beside the office's own). */
+  onClose?: () => void;
 }
 
 export function ConversationSidebar({
@@ -36,6 +46,11 @@ export function ConversationSidebar({
   isSettingsOpen,
   onToggleSettings,
   onSearch,
+  officeState,
+  agents,
+  onOpenChat,
+  onAgentMenu,
+  onClose,
 }: ConversationSidebarProps) {
   const { rendered, shown, panelTransition, contentTransition, onPanelTransitionEnd } =
     useSlidePanel(open, { initiallyOpen: open });
@@ -54,7 +69,7 @@ export function ConversationSidebar({
       <aside
         aria-label="Recent conversations"
         data-testid="conversation-sidebar"
-        className="h-full shrink-0 flex flex-col"
+        className="relative h-full shrink-0 flex flex-col"
         style={{
           width: CONVERSATION_SIDEBAR_WIDTH_PX - 2,
           transform: shown ? 'none' : `translateX(-${SIDE_PANEL_CONTENT_SHIFT_PX}px)`,
@@ -62,6 +77,25 @@ export function ConversationSidebar({
           transition: contentTransition,
         }}
       >
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            title="Hide the panel"
+            aria-label="Hide the panel"
+            className="absolute top-4 right-4 z-10 px-6 text-sm text-text-muted hover:text-text hover:bg-btn-hover"
+          >
+            «
+          </button>
+        )}
+        <div className="shrink-0 max-h-[45%] overflow-y-auto quiet-scrollbar">
+          <TeamPanel
+            officeState={officeState}
+            agents={agents}
+            onOpenChat={onOpenChat}
+            onAgentMenu={onAgentMenu}
+          />
+        </div>
         <ConversationList
           open
           onResume={onResume}

@@ -1,0 +1,37 @@
+{
+  "library": {
+    "area": "Library",
+    "url": "https://example.com/team-docs"
+  },
+  "meetingArea": "Meeting room",
+  "leadArea": "Lead desk",
+  "parts": [
+    {
+      "area": "Backend room",
+      "match": "back|api"
+    },
+    {
+      "area": "Frontend room",
+      "match": "front|ui"
+    }
+  ],
+  "teamLead": {
+    "name": "lead",
+    "area": "Lead desk"
+  },
+  "seats": {
+    "Lead desk": {
+      "kind": "session",
+      "name": "lead",
+      "title": "Team lead",
+      "sessionId": "00000000-0000-4000-8000-000000000000",
+      "directoryPath": "/home/you/projects/app"
+    },
+    "Backend room": {
+      "kind": "teammate",
+      "name": "backend",
+      "title": "Backend lead (backend)"
+    }
+  },
+  "teammateRequest": "From the office's {room} tag: please start {title} on {model}; leave it if it is already running."
+}

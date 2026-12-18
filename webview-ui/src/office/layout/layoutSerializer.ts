@@ -94,7 +94,15 @@ export function layoutToFurnitureInstances(furniture: PlacedFurniture[]): Furnit
       }
     }
 
-    instances.push({ sprite, x, y, zY, ...(mirrored ? { mirrored: true } : {}) });
+    instances.push({
+      sprite,
+      x,
+      y,
+      zY,
+      uid: item.uid,
+      type: item.type,
+      ...(mirrored ? { mirrored: true } : {}),
+    });
   }
   return instances;
 }
@@ -225,6 +233,7 @@ export function layoutToSeats(furniture: PlacedFurniture[]): Map<string, Seat> {
           seatRow: tileRow,
           facingDir,
           assigned: false,
+          behindDesk: facingDir === Direction.DOWN && deskTiles.has(`${tileCol},${tileRow + 1}`),
         });
         seatCount++;
       }

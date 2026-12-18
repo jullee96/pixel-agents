@@ -5,6 +5,7 @@ import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
+import { agentNotices } from '../notices/agentNotices.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
 import type { ExistingAgentMeta, PendingAgent } from '../office/engine/existingAgents.js';
@@ -414,6 +415,7 @@ export function useExtensionMessages(
         }
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number;
+        if (typeof msg.providerId === 'string') os.agentProviders.set(id, msg.providerId);
         const directoryName = msg.directoryName as string | undefined;
         const isTeammate = msg.isTeammate as boolean | undefined;
         const teammateName = msg.teammateName as string | undefined;
@@ -466,6 +468,7 @@ export function useExtensionMessages(
         saveAgentSeats(os);
       } else if (msg.type === 'agentClosed') {
         closeAgent(os, msg.id as number);
+        agentNotices.clear(msg.id as number);
       } else if (msg.type === 'existingAgents') {
         const incoming = msg.agents as number[];
         if (resyncPending) {
@@ -478,6 +481,8 @@ export function useExtensionMessages(
         const headlessAgents: Record<number, boolean> = {};
         for (const id of incoming) {
           noteDirectoryName(directoryNames[id]);
+          const providerId = meta[id]?.providerId;
+          if (providerId) os.agentProviders.set(id, providerId);
           if (isHeadlessAgent(externalAgents[id])) headlessAgents[id] = true;
         }
         // Order-independent restore: add agents now if the layout (and its seats)
@@ -513,6 +518,8 @@ export function useExtensionMessages(
         const status = msg.status as string;
         const permissionActive = msg.permissionActive as boolean | undefined;
         markSeenActivity(id);
+        // SendMessage's status is "-> <recipient>" (claude.ts formatToolStatus).
+        if (status.startsWith('-> ')) os.noteMessage(id, status.slice(3));
         setAgentTools((prev) => {
           const list = prev[id] || [];
           if (list.some((t) => t.toolId === toolId)) return prev;
@@ -628,10 +635,16 @@ export function useExtensionMessages(
           if (status === 'active') return omitKey(prev, id);
           return { ...prev, [id]: status };
         });
+        // Only a turn seen ending live leaves a sticky "check this" bubble; a
+        // reload's resent statuses keep the short one.
+        const wasActive = os.characters.get(id)?.isActive === true;
         os.setAgentActive(id, status === 'active');
+        if (status === 'active') agentNotices.clear(id);
         if (status === 'waiting') {
-          os.showWaitingBubble(id, msg.awaitingInput === true);
+          os.showWaitingBubble(id, msg.awaitingInput === true, wasActive);
           playDoneSound();
+          // Fork: a turn seen ending live also lands in the notices (right of the office).
+          if (wasActive) agentNotices.note(id, msg.awaitingInput === true ? 'input' : 'done');
         }
       } else if (msg.type === 'agentToolPermission') {
         const id = msg.id as number;
@@ -645,6 +658,7 @@ export function useExtensionMessages(
         });
         os.showPermissionBubble(id);
         playPermissionSound();
+        agentNotices.note(id, 'permission');
       } else if (msg.type === 'subagentToolPermission') {
         const id = msg.id as number;
         const parentToolId = msg.parentToolId as string;
@@ -884,6 +898,13 @@ export function useExtensionMessages(
         } catch (err) {
           console.error(`❌ Webview: Error processing furnitureAssetsLoaded:`, err);
         }
+      } else if (msg.type === 'agentRole') {
+        os.setRole(msg.id as number, msg.role as string);
+      } else if (msg.type === 'agentNickname') {
+        os.setNickname(msg.id as number, msg.nickname as string);
+      } else if (msg.type === 'agentLook') {
+        os.setAgentLook(msg.id as number, msg.palette as number, msg.repeat as number);
+        saveAgentSeats(os);
       } else if (msg.type === 'agentTeamInfo') {
         const id = msg.id as number;
         // Each team-info message is the agent's whole team state: a lead id

@@ -22,6 +22,8 @@ export interface OfficeCursorState {
   petId: string | null;
   selectedAgentId: number | null;
   tile: OfficeCursorTile | null;
+  /** Fork: hovered tile is inside the library Area (a click opens the artifact library). */
+  onLibraryTile?: boolean;
   getSeatAtTile: (col: number, row: number) => string | null;
   getSeat: (seatId: string) => OfficeCursorSeat | undefined;
   getCharacter: (id: number) => OfficeCursorCharacter | undefined;
@@ -30,6 +32,11 @@ export interface OfficeCursorState {
 export type OfficeCursor = 'pointer' | 'default';
 
 export function computeNormalModeCursor(state: OfficeCursorState): OfficeCursor {
+  // Fork: library nook → pointer, so the tile reads as a clickable button.
+  if (state.onLibraryTile) {
+    return 'pointer';
+  }
+
   // 1. Direct character hit → pointer.
   if (state.hitId !== null) {
     return 'pointer';

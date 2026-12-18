@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { useEffect, useImperativeHandle, useRef } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import type { TabStatus } from '../components/AgentCard.js';
 import { Button } from '../components/ui/Button.js';
@@ -9,6 +9,8 @@ import {
   ConversationList,
   type ConversationSearchScope,
 } from '../conversations/ConversationList.js';
+import type { OfficeState } from '../office/engine/officeState.js';
+import { showFloors, writePicked } from '../office/floors.js';
 import type { SwipePanel } from './useEdgeSwipe.js';
 import { useEdgeSwipe } from './useEdgeSwipe.js';
 
@@ -19,6 +21,8 @@ interface MobileMenuProps {
   /** Filled with the menu as a swipe panel: the office's left-edge swipe
    *  pulls it in with the finger (MobileShell). */
   swipeRef: RefObject<SwipePanel | null>;
+  /** The office, for the floor picker (building floors). */
+  officeState: OfficeState;
   /** Settings, at the menu's foot (closes the menu). */
   onOpenSettings: () => void;
   /** Whether to list conversations (resuming needs a terminal). */
@@ -44,11 +48,55 @@ interface MobileMenuProps {
  * level: inside the shell's transformed track, `fixed` would size to the
  * track.
  */
+/** The building's floors (fork): tap one to fit the office to it, 전체 for all. Shares
+ *  the desktop minimap's floor-switch (showFloors) and remembers the pick. Hidden when
+ *  the layout has no floors. */
+function FloorSection({
+  officeState,
+  onPicked,
+}: {
+  officeState: OfficeState;
+  onPicked: () => void;
+}) {
+  const floors = officeState.getLayout().floors ?? [];
+  const [picked, setPicked] = useState<string[]>([]);
+  if (floors.length === 0) return null;
+  const pick = (labels: string[]) => {
+    const shown = showFloors(officeState, officeState.getLayout(), labels);
+    writePicked(shown);
+    setPicked(shown);
+    onPicked();
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-6 p-8 border-b-2 border-border">
+      <span className="text-sm text-text-muted mr-2">층</span>
+      <Button
+        size="sm"
+        variant={picked.length === 0 ? 'active' : 'default'}
+        onClick={() => pick([])}
+      >
+        전체
+      </Button>
+      {floors.map((f) => (
+        <Button
+          key={f.label}
+          size="sm"
+          variant={picked.includes(f.label) ? 'active' : 'default'}
+          onClick={() => pick([f.label])}
+        >
+          {f.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function MobileMenu({
   open,
   onOpen,
   onClose,
   swipeRef,
+  officeState,
   onOpenSettings,
   showConversations,
   onResume,
@@ -114,6 +162,7 @@ export function MobileMenu({
             <PixelIcon name="close" />
           </button>
         </div>
+        <FloorSection officeState={officeState} onPicked={onClose} />
         {showConversations ? (
           <ConversationList
             open={open}

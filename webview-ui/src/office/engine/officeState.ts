@@ -1,8 +1,13 @@
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
+  CAT_BEHIND_DESK_EXTRA_PX,
+  CAT_PET_PURR_MS,
+  CAT_TOWER_AFTER_MS,
+  CAT_TOWER_BED_LIFT_PX,
+  CAT_TOWER_PLATFORM_LIFT_PX,
+  CHARACTER_BEHIND_DESK_EXTRA_PX,
   CHARACTER_HIT_HALF_WIDTH,
   CHARACTER_HIT_HEIGHT,
-  CHARACTER_SITTING_OFFSET_PX,
   DISMISS_BUBBLE_FAST_FADE_SEC,
   FURNITURE_ANIM_INTERVAL_SEC,
   GREETER_ID,
@@ -10,6 +15,7 @@ import {
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
   MAX_PET_ID_LENGTH,
+  MESSAGE_LINK_MS,
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
   WAITING_BUBBLE_DURATION_SEC,
@@ -26,7 +32,7 @@ import {
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { pairWorkstations } from '../layout/workstations.js';
 import { getPetCount, getPetName } from '../sprites/petSpriteData.js';
-import { getLoadedCharacterCount } from '../sprites/spriteData.js';
+import { getCharacterSprites, getLoadedCharacterCount } from '../sprites/spriteData.js';
 import type {
   Character,
   FurnitureInstance,
@@ -39,8 +45,15 @@ import type {
 } from '../types.js';
 import { CharacterState, Direction, PetState, TILE_SIZE } from '../types.js';
 import { tickBlink } from './blink.js';
-import { createCharacter, restInChair, updateCharacter, updateHelper } from './characters.js';
+import {
+  createCharacter,
+  restInChair,
+  sittingOffsetPx,
+  updateCharacter,
+  updateHelper,
+} from './characters.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
+import { MEETING_AREA, MEETING_MS, partAreaOf } from './partAreas.js';
 import { createPet, updatePet } from './petEntity.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
 
@@ -368,7 +381,10 @@ export class OfficeState {
   private findFreeSeat(directoryName?: string): string | null {
     const freeSeats: string[] = [];
     for (const [uid, seat] of this.seats) {
-      if (!seat.assigned) freeSeats.push(uid);
+      // Fork: the meeting table is for meetings only.
+      if (!seat.assigned && this.seatZone(uid) !== MEETING_AREA && !this.isTowerSeat(uid)) {
+        freeSeats.push(uid);
+      }
     }
     if (freeSeats.length === 0) return null;
 
@@ -588,7 +604,25 @@ export class OfficeState {
    *  automatic drivers: character follow and the greeter's ask. */
   breakCameraFollow(): void {
     this.cameraFollowId = null;
+    this.floorCameraTarget = null;
     this.cancelGreeterCamera();
+  }
+
+  /** Fork: rows the building minimap asked the office to fit and centre on (a floor, or
+   *  the whole building); the canvas takes it on its next frame. */
+  floorFocus: { row: number; rows: number } | null = null;
+  /** Fork: where the camera glides for a picked floor (world px), until it gets there. */
+  floorCameraTarget: { x: number; y: number } | null = null;
+  /** Fork: the floors the office shows (picked on the minimap); null = all. */
+  visibleFloors: Array<{ row: number; rows: number }> | null = null;
+
+  /** Fork: whether a world y lies on a floor shown (always, with every floor shown). */
+  onVisibleFloor(worldY: number): boolean {
+    const shown = this.visibleFloors;
+    return (
+      !shown ||
+      shown.some((f) => worldY >= f.row * TILE_SIZE && worldY < (f.row + f.rows) * TILE_SIZE)
+    );
   }
 
   /** Select an agent's character and have the camera follow it — what a card
@@ -615,6 +649,12 @@ export class OfficeState {
       if (seat) seat.assigned = false;
       ch.seatId = null;
     }
+    const held = this.tempSeats.get(id);
+    if (held?.home) {
+      const home = this.seats.get(held.home);
+      if (home) home.assigned = false;
+    }
+    this.tempSeats.delete(id);
     this.forgetSelection(id);
     // Start despawn animation instead of immediate delete
     startMatrixEffect(ch, 'despawn');
@@ -911,6 +951,14 @@ export class OfficeState {
     if (ch) {
       const turnEnded = !active && ch.isActive;
       ch.isActive = active;
+      // Cats (fork feature) nap after a long rest: count it from the turn's end.
+      if (active) ch.restSince = undefined;
+      else if (turnEnded || ch.restSince === undefined) ch.restSince = performance.now();
+      // A new turn answers the last one's (sticky) done bubble.
+      if (active && ch.bubbleType === 'waiting') {
+        ch.bubbleType = null;
+        ch.bubbleTimer = 0;
+      }
       // Only a turn that just ended stands the agent up: one already at rest
       // (restored, or told again on a reconnect) keeps resting.
       if (turnEnded) {
@@ -930,6 +978,7 @@ export class OfficeState {
     const ch = this.characters.get(id);
     if (!ch) return;
     ch.isActive = false;
+    ch.restSince ??= performance.now();
     if (ch.seatId && ch.state === CharacterState.TYPE) restInChair(ch);
     else ch.seatTimer = 0;
     this.rebuildFurnitureInstances();
@@ -1000,16 +1049,24 @@ export class OfficeState {
     }
   }
 
-  showWaitingBubble(id: number, awaitingInput = false): void {
+  /** `sticky` (a turn that just ended live): the bubble stays until the user
+   *  clicks the character, opens its chat or the agent starts its next turn. */
+  showWaitingBubble(id: number, awaitingInput = false, sticky = false): void {
     const ch = this.characters.get(id);
     if (ch) {
       ch.bubbleType = 'waiting';
       ch.waitingAwaitingInput = awaitingInput;
-      ch.bubbleTimer = WAITING_BUBBLE_DURATION_SEC;
+      ch.bubbleTimer = sticky ? Number.POSITIVE_INFINITY : WAITING_BUBBLE_DURATION_SEC;
     }
   }
 
   /** Dismiss bubble on click — permission: instant, waiting: quick fade */
+  /** A click on a character (fork feature): a cat purrs for a moment. Harmless for anyone else. */
+  pet(id: number): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.pettedUntil = performance.now() + CAT_PET_PURR_MS;
+  }
+
   dismissBubble(id: number): void {
     const ch = this.characters.get(id);
     if (!ch || !ch.bubbleType) return;
@@ -1146,6 +1203,156 @@ export class OfficeState {
     this.layout.pets = this.pets.map((p) => ({ id: p.id, petType: p.petType }));
   }
 
+  /** Messages in flight between agents (fork feature): drawn as arrows until `until`. */
+  messageLinks: Array<{ from: number; to: number; until: number }> = [];
+
+  /** The CLI each agent runs (claude, codex), for its menu's switch (fork feature). */
+  agentProviders = new Map<number, string>();
+
+  setNickname(id: number, nickname: string): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.nickname = nickname || undefined;
+  }
+
+  setRole(id: number, role: string): void {
+    const ch = this.characters.get(id);
+    if (!ch) return;
+    ch.role = role || undefined;
+    this.placeByPart(id);
+  }
+
+  /**
+   * Fork: move an agent to its part's room (partAreas.ts) when the layout has that room
+   * and a free seat in it; true when it is (or now walks) there. Not during a meeting:
+   * the meeting hands its seat back when it ends.
+   */
+  placeByPart(id: number): boolean {
+    const ch = this.characters.get(id);
+    if (!ch || ch.isSubagent || this.tempSeats.has(id)) return false;
+    const label = partAreaOf(ch);
+    if (!label || !this.layout.areas?.some((a) => a.label === label)) return false;
+    if (ch.seatId && this.seatZone(ch.seatId) === label) return true;
+    const free = [...this.seats.keys()].filter(
+      (uid) =>
+        !this.seats.get(uid)!.assigned && this.seatZone(uid) === label && !this.isTowerSeat(uid),
+    );
+    const seatId = this.pickFromSeats(free);
+    if (!seatId) return false;
+    this.reassignSeat(id, seatId);
+    return true;
+  }
+
+  /** Fork: agents away from their own seat for a while (at the meeting table, or a cat
+   *  napping on a cat tower): their own seat is held for them, and given back at `until`
+   *  (a nap: once the cat has work again). */
+  private tempSeats = new Map<number, { home: string | null; until: number; nap?: boolean }>();
+
+  /** Fork: the type of the piece a seat belongs to (its uid, before any `:n`). */
+  private seatTypes: { of: PlacedFurniture[]; types: Map<string, string> } | null = null;
+  private seatType(uid: string): string | undefined {
+    if (this.seatTypes?.of !== this.layout.furniture) {
+      this.seatTypes = {
+        of: this.layout.furniture,
+        types: new Map(this.layout.furniture.map((f) => [f.uid, f.type])),
+      };
+    }
+    return this.seatTypes.types.get(uid.split(':')[0]);
+  }
+  private isTowerSeat(uid: string): boolean {
+    return this.seatType(uid) === 'CAT_TOWER';
+  }
+
+  /** Fork: a cat resting long enough naps on a free cat tower (its room's first), and goes
+   *  back to its desk when work comes. */
+  private catNaps(now: number): void {
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent || ch.matrixEffect) continue;
+      const held = this.tempSeats.get(ch.id);
+      if (held?.nap) {
+        if (ch.isActive) held.until = 0;
+        continue;
+      }
+      if (held || ch.isActive || !ch.seatId || ch.restSince === undefined) continue;
+      if (now - ch.restSince < CAT_TOWER_AFTER_MS) continue;
+      if (!getCharacterSprites(ch.palette, ch.repeat).cat) continue;
+      const towers = [...this.seats.keys()].filter(
+        (uid) => !this.seats.get(uid)!.assigned && this.isTowerSeat(uid),
+      );
+      const zone = this.seatZone(ch.seatId);
+      const pick = towers.find((uid) => this.seatZone(uid) === zone) ?? towers[0];
+      if (!pick) continue;
+      const home = ch.seatId;
+      this.reassignSeat(ch.id, pick);
+      this.seats.get(home)!.assigned = true;
+      this.tempSeats.set(ch.id, { home, until: Infinity, nap: true });
+    }
+  }
+
+  /** Fork: agents that just messaged each other meet at the meeting table, or stay a
+   *  while longer when they already sit there. */
+  private meet(ids: number[], now = performance.now()): void {
+    if (!this.layout.areas?.some((a) => a.label === MEETING_AREA)) return;
+    for (const id of ids) {
+      const ch = this.characters.get(id);
+      if (!ch || ch.isSubagent) continue;
+      const held = this.tempSeats.get(id);
+      if (held && !held.nap) {
+        held.until = now + MEETING_MS;
+        continue;
+      }
+      const free = [...this.seats.keys()].filter(
+        (uid) => !this.seats.get(uid)!.assigned && this.seatZone(uid) === MEETING_AREA,
+      );
+      if (free.length === 0) return;
+      let home = ch.seatId;
+      // A napping cat wakes for the meeting; its desk stays the seat it goes back to.
+      if (held?.nap) {
+        home = held.home;
+        if (home) this.seats.get(home)!.assigned = false;
+        this.tempSeats.delete(id);
+      }
+      this.reassignSeat(id, free[0]);
+      // Hold the own seat (reassignSeat let it go) so nobody takes it meanwhile.
+      if (home) this.seats.get(home)!.assigned = true;
+      this.tempSeats.set(id, { home, until: now + MEETING_MS });
+    }
+  }
+
+  /** Fork: meetings that ran out send their agents back to their own seats. */
+  private endMeetings(now: number): void {
+    for (const [id, held] of this.tempSeats) {
+      if (now < held.until) continue;
+      this.tempSeats.delete(id);
+      const home = held.home ? this.seats.get(held.home) : undefined;
+      if (!home || !held.home) continue;
+      home.assigned = false;
+      if (this.characters.has(id)) this.reassignSeat(id, held.home);
+    }
+  }
+
+  /** A SendMessage from `fromId` to `recipient` (a teammate's name, or the lead):
+   *  shows an arrow between the two characters for a few seconds. */
+  noteMessage(fromId: number, recipient: string): void {
+    const from = this.characters.get(fromId);
+    if (!from) return;
+    const leadId = from.isTeamLead ? fromId : from.leadAgentId;
+    let toId: number | undefined;
+    for (const [id, ch] of this.characters) {
+      if (id === fromId || ch.isSubagent) continue;
+      const sameTeam = id === leadId || (leadId !== undefined && ch.leadAgentId === leadId);
+      if (!sameTeam) continue;
+      const isLead = ch.isTeamLead === true;
+      if (ch.agentName === recipient || (isLead && /lead/i.test(recipient))) {
+        toId = id;
+        break;
+      }
+    }
+    if (toId === undefined) return;
+    this.messageLinks.push({ from: fromId, to: toId, until: performance.now() + MESSAGE_LINK_MS });
+    // Fork: the two meet at the meeting table (the lead comes along when it is one of them).
+    this.meet([fromId, toId]);
+  }
+
   setTeamInfo(
     id: number,
     teamName?: string,
@@ -1173,9 +1380,10 @@ export class OfficeState {
     // A teammate discovered only after its plain external session was adopted is
     // linked here, not at creation, so it never went through the seat-next-to-lead
     // path addAgent runs for inline teammates. Cluster it now, once, on first link.
-    if (wasUnlinked && leadAgentId !== undefined && !isTeamLead) {
+    if (wasUnlinked && leadAgentId !== undefined && !isTeamLead && !this.placeByPart(id)) {
       this.reseatNextToLead(id, leadAgentId);
     }
+    if (isTeamLead) this.placeByPart(id);
   }
 
   /** Mark an agent as headless (adopted, no terminal to focus). */
@@ -1194,6 +1402,10 @@ export class OfficeState {
   }
 
   update(dt: number): void {
+    if (this.messageLinks.length > 0) {
+      const now = performance.now();
+      this.messageLinks = this.messageLinks.filter((link) => link.until > now);
+    }
     // Furniture animation cycling
     const prevFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);
     this.furnitureAnimTimer += dt;
@@ -1209,9 +1421,22 @@ export class OfficeState {
       this.greeter = null;
     }
 
+    this.catNaps(performance.now());
+    if (this.tempSeats.size > 0) this.endMeetings(performance.now());
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
       tickBlink(ch, dt, ch.state === CharacterState.TYPE);
+      // A cat is shorter: sunk as deep as a person it would hide behind the monitor.
+      ch.behindDeskPx =
+        ch.seatId && this.isTowerSeat(ch.seatId)
+          ? ch.seatId.includes(':')
+            ? CAT_TOWER_BED_LIFT_PX
+            : CAT_TOWER_PLATFORM_LIFT_PX
+          : ch.seatId && this.seats.get(ch.seatId)?.behindDesk
+            ? getCharacterSprites(ch.palette, ch.repeat).cat
+              ? CAT_BEHIND_DESK_EXTRA_PX
+              : CHARACTER_BEHIND_DESK_EXTRA_PX
+            : 0;
       const effect = advanceMatrixEffect(ch, dt);
       if (effect !== 'none') {
         if (effect === 'despawned') toDelete.push(ch.id);
@@ -1303,12 +1528,11 @@ export class OfficeState {
   getCharacterAt(worldX: number, worldY: number): number | null {
     const chars = Array.from(this.characters.values()).sort((a, b) => b.y - a.y);
     for (const ch of chars) {
-      // Skip characters that are despawning
-      if (ch.matrixEffect === 'despawn') continue;
+      // Skip characters that are despawning, or on a floor that is hidden (fork)
+      if (ch.matrixEffect === 'despawn' || !this.onVisibleFloor(ch.y)) continue;
       // Character sprite is 16x24, anchored bottom-center
       // Apply sitting offset to match visual position
-      const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
-      const anchorY = ch.y + sittingOffset;
+      const anchorY = ch.y + sittingOffsetPx(ch);
       const left = ch.x - CHARACTER_HIT_HALF_WIDTH;
       const right = ch.x + CHARACTER_HIT_HALF_WIDTH;
       const top = anchorY - CHARACTER_HIT_HEIGHT;

@@ -1,11 +1,15 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
+import { DailyBoard } from '../../board/DailyBoard.js';
+import { dailyBoard } from '../../board/dailyBoardStore.js';
 import { Button } from '../../components/ui/Button.js';
 import { PixelIcon } from '../../components/ui/PixelIcon.js';
 import {
   BUBBLE_FADE_DURATION_SEC,
   BUBBLE_SITTING_OFFSET_PX,
   BUBBLE_VERTICAL_OFFSET_PX,
+  CHARACTER_HIT_HEIGHT,
   CHARACTER_SITTING_OFFSET_PX,
   CONTEXT_GAUGE_GAP_PX,
   CONTEXT_GAUGE_HEIGHT_PX,
@@ -13,6 +17,7 @@ import {
   OVERLAY_BUBBLE_Z_INDEX,
   OVERLAY_LABEL_SELECTED_Z_INDEX,
   OVERLAY_LABEL_Z_INDEX,
+  ROLE_TAG_GAP_PX,
   TEAM_LEAD_COLOR,
   TEAM_ROLE_COLOR,
   TOOL_OVERLAY_GAP_PX,
@@ -21,12 +26,16 @@ import {
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
 import { ContextBar } from '../ContextBar.js';
 import { contextLeft } from '../contextGauge.js';
+import { sittingOffsetPx } from '../engine/characters.js';
 import type { OfficeState } from '../engine/officeState.js';
+import { partAreaOf } from '../engine/partAreas.js';
 import { overlayProjection } from '../projection.js';
+import { SEAT_OWNERS, seatAgent } from '../seatLaunch.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
-import type { ToolActivity } from '../types.js';
-import { CharacterState } from '../types.js';
+import type { OfficeLayout, ToolActivity } from '../types.js';
+import { CharacterState, TILE_SIZE, TileType } from '../types.js';
+import { SeatLauncher } from './SeatLauncher.js';
 
 // Both turn-end states show the green checkmark bubble. A finished turn (Stop)
 // shows ONLY the checkmark (the label falls through to its normal idle text);
@@ -45,6 +54,8 @@ interface ToolOverlayProps {
   panRef: React.RefObject<{ x: number; y: number }>;
   onCloseAgent: (id: number) => void;
   alwaysShowOverlay: boolean;
+  /** Fork: a room tag opens its owner's chat when the owner is in. */
+  onOpenChat?: (id: number) => void;
 }
 
 /** Derive a short human-readable activity string from tools/status */
@@ -60,6 +71,7 @@ function getActivityText(
   // turn (Stop, waitingAwaitingInput=false) falls through so the checkmark alone
   // signals "done", same as the original behavior.
   if (bubbleType === 'waiting' && waitingAwaitingInput) return WAITING_INPUT_ACTIVITY_TEXT;
+  if (bubbleType === 'waiting') return 'Done · check the result';
 
   const tools = agentTools[agentId];
   if (tools && tools.length > 0) {
@@ -77,6 +89,55 @@ function getActivityText(
   }
 
   return 'Idle';
+}
+
+/** Fork: each part board in the layout and its room (world px: the board's top centre). */
+function partBoards(
+  layout: OfficeLayout,
+): Array<{ label: string; color: string; x: number; y: number }> {
+  const { areas, areaTiles, cols, furniture } = layout;
+  if (!areas?.length || !areaTiles?.length) return [];
+  return furniture.flatMap((f) => {
+    if (f.type !== 'PART_BOARD') return [];
+    const label = areaTiles[(f.row + 1) * cols + f.col];
+    const area = areas.find((a) => a.label === label);
+    return area
+      ? [{ label: area.label, color: area.color, x: (f.col + 1) * TILE_SIZE, y: f.row * TILE_SIZE }]
+      : [];
+  });
+}
+
+/** Fork: where each named room's sign hangs (world px): centred over the room, on the
+ *  wall above it when there is one, else just inside its top edge. */
+function roomSigns(
+  layout: OfficeLayout,
+): Array<{ label: string; color: string; x: number; y: number }> {
+  const { areas, areaTiles, cols, tiles } = layout;
+  if (!areas?.length || !areaTiles?.length) return [];
+  return areas.flatMap((area) => {
+    let minC = Infinity;
+    let maxC = -Infinity;
+    let minR = Infinity;
+    areaTiles.forEach((label, i) => {
+      if (label !== area.label) return;
+      const c = i % cols;
+      const r = Math.floor(i / cols);
+      minC = Math.min(minC, c);
+      maxC = Math.max(maxC, c);
+      minR = Math.min(minR, r);
+    });
+    if (minR === Infinity) return [];
+    const midC = Math.floor((minC + maxC) / 2);
+    const onWall = tiles[(minR - 1) * cols + midC] === TileType.WALL;
+    return [
+      {
+        label: area.label,
+        color: area.color,
+        x: ((minC + maxC + 1) / 2) * TILE_SIZE,
+        y: onWall ? (minR - 0.55) * TILE_SIZE : minR * TILE_SIZE + 5,
+      },
+    ];
+  });
 }
 
 /** A speech-bubble sprite blitted into a DOM canvas. Bubbles live in the DOM
@@ -111,8 +172,11 @@ export function ToolOverlay({
   panRef,
   onCloseAgent,
   alwaysShowOverlay,
+  onOpenChat,
 }: ToolOverlayProps) {
   const [, setTick] = useState(0);
+  /** Fork: the room tag whose launcher is open (its owner is away). */
+  const [seatRoom, setSeatRoom] = useState<string | null>(null);
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
@@ -146,11 +210,201 @@ export function ToolOverlay({
   // All character IDs
   const allIds = [...agents, ...subagentCharacters.map((s) => s.id)];
 
+  // Fork feature: who belongs to whose team, and messages between them.
+  const bodyCenter = (charId: number) => {
+    const c = officeState.characters.get(charId);
+    // Fork: none on a hidden floor, so no team line or message arrow leads off the floor shown.
+    if (!c || !officeState.onVisibleFloor(c.y)) return null;
+    const sit = sittingOffsetPx(c);
+    return {
+      x: project.toScreenX(c.x),
+      y: project.toScreenY(c.y + sit - CHARACTER_HIT_HEIGHT / 2),
+    };
+  };
+  const teamLines = agents.flatMap((id) => {
+    const lead = officeState.characters.get(id)?.leadAgentId;
+    const a = bodyCenter(id);
+    const b = lead !== undefined ? bodyCenter(lead) : null;
+    return a && b ? [{ id, a, b }] : [];
+  });
+  const messageLines = officeState.messageLinks.flatMap((link, i) => {
+    const a = bodyCenter(link.from);
+    const b = bodyCenter(link.to);
+    return a && b ? [{ key: `${link.from}-${link.to}-${i}`, a, b }] : [];
+  });
+
   return (
     <>
+      {(teamLines.length > 0 || messageLines.length > 0) && (
+        <svg
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          style={{ zIndex: 1 }}
+        >
+          <defs>
+            <marker
+              id="msg-arrow"
+              viewBox="0 0 8 8"
+              refX="7"
+              refY="4"
+              markerWidth="8"
+              markerHeight="8"
+              orient="auto"
+            >
+              <path d="M0,0 L8,4 L0,8 z" fill="var(--color-accent-bright)" />
+            </marker>
+          </defs>
+          {teamLines.map(({ id, a, b }) => (
+            <line key={id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="team-link" />
+          ))}
+          {messageLines.map(({ key, a, b }) => (
+            <line
+              key={key}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              className="message-link"
+              markerEnd="url(#msg-arrow)"
+            />
+          ))}
+        </svg>
+      )}
+      {/* Fork: each part board opens that part's board of the day. */}
+      {partBoards(officeState.getLayout())
+        .filter((b) => officeState.onVisibleFloor(b.y))
+        .map((b) => (
+          <button
+            key={`board-${b.label}`}
+            type="button"
+            className="board-open absolute -translate-x-1/2 pointer-events-auto"
+            style={{
+              left: project.toScreenX(b.x),
+              top: project.toScreenY(b.y),
+              borderColor: b.color,
+            }}
+            onClick={() =>
+              dailyBoard.open({
+                label: b.label,
+                color: b.color,
+                members: [...officeState.characters.values()]
+                  .filter((c) => !c.isSubagent && partAreaOf(c) === b.label)
+                  .map((c) => ({
+                    agentId: c.id,
+                    name: c.agentName ?? c.directoryName ?? `Agent ${c.id}`,
+                    role: c.role,
+                  })),
+              })
+            }
+          >
+            {"Today's summary"}
+          </button>
+        ))}
+      {createPortal(<DailyBoard />, document.body)}
+      {/* Fork: a sign per named room (its Area), on the wall above it or at its top edge. */}
+      {roomSigns(officeState.getLayout())
+        .filter((sign) => officeState.onVisibleFloor(sign.y + TILE_SIZE))
+        .map((sign) => {
+          const style = {
+            left: project.toScreenX(sign.x),
+            top: project.toScreenY(sign.y),
+            borderColor: sign.color,
+          };
+          const body = (
+            <>
+              <span className="room-sign-dot" style={{ background: sign.color }} />
+              {sign.label}
+            </>
+          );
+          const owner = SEAT_OWNERS[sign.label];
+          if (!owner) {
+            return (
+              <div
+                key={`sign-${sign.label}`}
+                className="room-sign absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none whitespace-nowrap"
+                style={style}
+              >
+                {body}
+              </div>
+            );
+          }
+          // Fork: a room with an owner is a button: their chat, or the launcher.
+          return (
+            <Fragment key={`sign-${sign.label}`}>
+              <button
+                type="button"
+                className="room-sign room-sign-btn absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto whitespace-nowrap"
+                style={style}
+                title={`${owner.title}: 대화 열기 · 없으면 띄우기`}
+                data-no-translate
+                onClick={() => {
+                  const id = seatAgent(owner, officeState.characters.values());
+                  if (id !== undefined && onOpenChat) {
+                    setSeatRoom(null);
+                    onOpenChat(id);
+                  } else {
+                    setSeatRoom((r) => (r === sign.label ? null : sign.label));
+                  }
+                }}
+              >
+                {body}
+              </button>
+              {/* On the page, not in this layer: the office's labels draw over the layer. */}
+              {seatRoom === sign.label &&
+                createPortal(
+                  <SeatLauncher
+                    room={sign.label}
+                    x={(containerRef.current?.getBoundingClientRect().left ?? 0) + style.left}
+                    y={(containerRef.current?.getBoundingClientRect().top ?? 0) + style.top + 18}
+                    officeState={officeState}
+                    onClose={() => setSeatRoom(null)}
+                  />,
+                  document.body,
+                )}
+            </Fragment>
+          );
+        })}
+      {/* Fork: each floor's label beside the building, by the lift (layout floors). */}
+      {(officeState.getLayout().floors ?? [])
+        .filter((f) => officeState.onVisibleFloor((f.row + 1) * TILE_SIZE))
+        .map((f) => (
+          <div
+            key={`floor-${f.label}`}
+            className="floor-sign absolute -translate-y-1/2 pointer-events-none whitespace-nowrap"
+            style={{
+              left: project.toScreenX((officeState.getLayout().cols + 0.5) * TILE_SIZE),
+              top: project.toScreenY((f.row + f.rows / 2) * TILE_SIZE),
+            }}
+          >
+            {f.label}
+          </div>
+        ))}
+      {agents.map((id) => {
+        const c = officeState.characters.get(id);
+        if (c && !officeState.onVisibleFloor(c.y)) return null;
+        const role = c?.nickname
+          ? [c.nickname, c.role].filter(Boolean).join(' · ')
+          : (c?.role ?? c?.agentName);
+        if (!c || c.isSubagent || (!role && !c.isTeamLead)) return null;
+        const sit = sittingOffsetPx(c);
+        return (
+          <div
+            key={`tag-${id}`}
+            className="role-tag absolute -translate-x-1/2 pointer-events-none whitespace-nowrap"
+            style={{
+              left: project.toScreenX(c.x),
+              top: project.toScreenY(c.y + sit) + ROLE_TAG_GAP_PX,
+              borderColor: c.isTeamLead ? TEAM_LEAD_COLOR : TEAM_ROLE_COLOR,
+            }}
+          >
+            {c.isTeamLead && <span style={{ color: TEAM_LEAD_COLOR }}>★ </span>}
+            <span>{role ?? 'LEAD'}</span>
+          </div>
+        );
+      })}
       {allIds.map((id) => {
         const ch = officeState.characters.get(id);
-        if (!ch) return null;
+        if (!ch || !officeState.onVisibleFloor(ch.y)) return null;
 
         const isSelected = selectedId === id;
         const isHovered = hoveredId === id;
@@ -169,7 +423,10 @@ export function ToolOverlay({
             ch.bubbleType === 'permission' ? BUBBLE_PERMISSION_SPRITE : BUBBLE_WAITING_SPRITE,
             zoom,
           );
-          const bubbleSittingOff = ch.state === CharacterState.TYPE ? BUBBLE_SITTING_OFFSET_PX : 0;
+          const bubbleSittingOff =
+            ch.state === CharacterState.TYPE
+              ? BUBBLE_SITTING_OFFSET_PX + sittingOffsetPx(ch) - CHARACTER_SITTING_OFFSET_PX
+              : 0;
           const alpha =
             ch.bubbleType === 'waiting' && ch.bubbleTimer < BUBBLE_FADE_DURATION_SEC
               ? ch.bubbleTimer / BUBBLE_FADE_DURATION_SEC
@@ -203,7 +460,7 @@ export function ToolOverlay({
 
         // Position above character: the sprite's top edge (the tallest hair
         // reaches it), or the bubble's when one shows over the head.
-        const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+        const sittingOffset = sittingOffsetPx(ch);
         const screenX = project.toScreenX(ch.x);
         const screenY = project.toScreenY(ch.y + sittingOffset - TOOL_OVERLAY_VERTICAL_OFFSET);
         const labelBottom = Math.min(screenY, bubbleTop ?? screenY) - TOOL_OVERLAY_GAP_PX;
@@ -319,7 +576,7 @@ export function ToolOverlay({
                     <span
                       className="overflow-hidden text-ellipsis block leading-none"
                       style={{
-                        fontSize: '18px',
+                        fontSize: 'calc(18px * var(--label-scale, 1))',
                         color: ch.isTeamLead ? TEAM_LEAD_COLOR : TEAM_ROLE_COLOR,
                         fontWeight: ch.isTeamLead ? 'bold' : undefined,
                       }}
@@ -330,7 +587,7 @@ export function ToolOverlay({
                   <span
                     className="overflow-hidden text-ellipsis block leading-none"
                     style={{
-                      fontSize: isSub ? '20px' : '22px',
+                      fontSize: `calc(${isSub ? 20 : 22}px * var(--label-scale, 1))`,
                       fontStyle: isSub ? 'italic' : undefined,
                     }}
                   >

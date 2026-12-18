@@ -1,0 +1,27 @@
+/** Fork: how the office names an agent's model (its last reply's, e.g. claude-opus-5-5). */
+
+/** Claude's kinds, the menu's order (Fable, Opus, Sonnet, Haiku). */
+const KINDS = ['fable', 'opus', 'sonnet', 'haiku'];
+
+/** "Opus 5.5" for claude-opus-5-5 (Codex's names as they are). */
+export function modelLabel(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id);
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : id;
+}
+
+/** 'opus' for claude-opus-5-5; 'other' for Codex's or an unknown kind (the badge's colour). */
+export function modelKind(id: string): string {
+  const kind = /^claude-([a-z]+)-/.exec(id)?.[1] ?? '';
+  return KINDS.includes(kind) ? kind : 'other';
+}
+
+/** How many agents run each model, in the menu's order; unknown ('') left out. */
+export function modelCounts(models: string[]): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const m of models) if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+  const rank = (m: string) => {
+    const i = KINDS.indexOf(modelKind(m));
+    return i < 0 ? KINDS.length : i;
+  };
+  return [...counts].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+}

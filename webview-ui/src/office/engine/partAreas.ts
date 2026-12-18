@@ -1,0 +1,32 @@
+/**
+ * A team's rooms (fork feature): which Area an agent sits in, read from its role and
+ * teammate name, and the meeting room where agents that message each other meet. The
+ * room names and rules come from the site profile (site.ts); without one, nobody is
+ * seated by part and there are no meetings. DOM-free.
+ */
+import type { SiteProfile } from '../../site.js';
+import { SITE } from '../../site.js';
+
+export const MEETING_AREA = SITE.meetingArea ?? '';
+export const LEAD_AREA = SITE.leadArea ?? '';
+/** How long a meeting keeps its agents at the table after the last message. */
+export const MEETING_MS = 30_000;
+
+/** A profile's part rules, compiled. */
+export function partRules(profile: SiteProfile): ReadonlyArray<readonly [RegExp, string]> {
+  return (profile.parts ?? []).map((p) => [new RegExp(p.match, p.flags ?? 'i'), p.area] as const);
+}
+
+const PARTS = partRules(SITE);
+
+/** The room an agent belongs in: its part's (by role or teammate name), the lead's
+ *  desk for a team lead, or undefined for anyone else (they take the spare desks). */
+export function partAreaOf(
+  c: { role?: string; agentName?: string; isTeamLead?: boolean },
+  parts: ReadonlyArray<readonly [RegExp, string]> = PARTS,
+  leadArea: string = LEAD_AREA,
+): string | undefined {
+  const text = `${c.role ?? ''} ${c.agentName ?? ''}`;
+  for (const [re, label] of parts) if (re.test(text)) return label;
+  return c.isTeamLead && leadArea ? leadArea : undefined;
+}

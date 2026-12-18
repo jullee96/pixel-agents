@@ -7,7 +7,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from './App.tsx';
+import { isKoreanMode, startKoreanMode } from './i18n/koreanMode.js';
 import { isBrowserRuntime } from './runtime';
+
+if (isKoreanMode()) startKoreanMode();
 
 async function main() {
   // browserMock is for Vite dev mode only (UI prototyping without a server).

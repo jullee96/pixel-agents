@@ -3,8 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { toMajorMinor } from './changelogData.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
+import { AgentMenu } from './components/AgentMenu.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
+import { BuildingMiniButton, BuildingMinimap } from './components/BuildingMinimap.js';
 import { ChangelogModal } from './components/ChangelogModal.js';
+import { type ChatAvatar, ChatWindow, type Mentionable } from './components/ChatWindow.js';
 import { ConnectionIndicator } from './components/ConnectionIndicator.js';
 import { DebugView } from './components/DebugView.js';
 import { DirectoryModal } from './components/DirectoryModal.js';
@@ -19,7 +22,12 @@ import { Tooltip } from './components/Tooltip.js';
 import { Modal } from './components/ui/Modal.js';
 import { VersionIndicator } from './components/VersionIndicator.js';
 import { MobileZoomLevel, ZoomControls } from './components/ZoomControls.js';
-import { CONVERSATION_SIDEBAR_WIDTH_PX, OFFICE_CANVAS_TEST_ID } from './constants.js';
+import {
+  CONVERSATION_SIDEBAR_WIDTH_PX,
+  OFFICE_CANVAS_TEST_ID,
+  TERMINAL_DRAWER_RESIZE_HANDLE_PX,
+  USAGE_BARS_LEFT_PX,
+} from './constants.js';
 import type { ConversationSearchScope } from './conversations/ConversationList.js';
 import { ConversationSearch } from './conversations/ConversationSearch.js';
 import { ConversationSidebar } from './conversations/ConversationSidebar.js';
@@ -39,6 +47,8 @@ import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileMenu } from './mobile/useMobileMenu.js';
 import { useMobileShell } from './mobile/useMobileShell.js';
 import { MusicPlayer } from './music/MusicPlayer.js';
+import { AgentNotices } from './notices/AgentNotices.js';
+import { agentNotices, pendingTool } from './notices/agentNotices.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
@@ -49,11 +59,11 @@ import { isRotatable } from './office/layout/furnitureCatalog.js';
 import { migrateLayoutColors } from './office/layout/layoutSerializer.js';
 import { overlayProjection } from './office/projection.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
-import { EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
+import { type Character, EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
-import { UsageBars } from './usage/UsageBars.js';
+import { UsageBars, UsageMiniButton } from './usage/UsageBars.js';
 import { useUsageBridge } from './usage/useUsageBridge.js';
 
 // Game state lives outside React — updated imperatively by message handlers
@@ -70,6 +80,30 @@ function getOfficeState(): OfficeState {
     officeStateRef.current = new OfficeState();
   }
   return officeStateRef.current;
+}
+
+/** An agent's chat face (fork feature). */
+function agentAvatar(agentId: number): ChatAvatar | undefined {
+  return chatAvatar(getOfficeState().characters.get(agentId));
+}
+
+/** A character as a chat face. */
+function chatAvatar(c: Character | undefined): ChatAvatar | undefined {
+  if (!c) return undefined;
+  return {
+    palette: c.palette,
+    repeat: c.repeat,
+    name: c.nickname || c.role || c.agentName || '',
+  };
+}
+
+/** A teammate's chat face by teammate name, from the open agent's own team first. */
+function teammateAvatar(name: string, agentId: number): ChatAvatar | undefined {
+  const os = getOfficeState();
+  const me = os.characters.get(agentId);
+  const lead = me?.leadAgentId ?? me?.id;
+  const all = [...os.characters.values()].filter((c) => c.agentName === name);
+  return chatAvatar(all.find((c) => c.leadAgentId === lead) ?? all[0]);
 }
 
 function App() {
@@ -137,6 +171,34 @@ function App() {
     saveCardOrder,
   } = useExtensionMessages(getOfficeState, editor.setLastSavedLayout, isEditDirty);
   const usage = useUsageBridge();
+
+  // The agent whose chat window is open (right-click on its character).
+  const [chatAgentId, setChatAgentId] = useState<number | null>(null);
+  /** Fork: the agent whose menu is open (a right-click on its character), and where. */
+  const [agentMenu, setAgentMenu] = useState<{ id: number; x: number; y: number } | null>(null);
+  const chatCharacter =
+    chatAgentId !== null ? getOfficeState().characters.get(chatAgentId) : undefined;
+  /** Fork: the agents the chat's "@" menu offers: everyone else, the open chat's team first. */
+  const mentionables = (): Mentionable[] => {
+    const os = getOfficeState();
+    const me = chatAgentId !== null ? os.characters.get(chatAgentId) : undefined;
+    const myTeam = me ? (me.leadAgentId ?? me.id) : null;
+    return [...os.characters.values()]
+      .filter((c) => !c.isSubagent && c.id !== chatAgentId)
+      .map((c) => ({
+        id: c.id,
+        name: c.nickname || c.role || c.agentName || c.directoryName || `Agent ${c.id}`,
+        sub: c.agentName ?? c.directoryName ?? '',
+        palette: c.palette,
+        repeat: c.repeat,
+        mine: (c.leadAgentId ?? c.id) === myTeam,
+      }))
+      .sort((a, b) => Number(b.mine) - Number(a.mine));
+  };
+  const menuCharacter =
+    agentMenu !== null ? getOfficeState().characters.get(agentMenu.id) : undefined;
+  const chatTitle =
+    chatCharacter?.agentName ?? chatCharacter?.directoryName ?? `Agent ${chatAgentId ?? ''}`;
 
   // Show migration notice once layout reset is detected
   const [migrationNoticeDismissed, setMigrationNoticeDismissed] = useState(false);
@@ -208,6 +270,12 @@ function App() {
   // reports the new pane. Only our own launches and resumes: the office is the
   // app's main screen, so a reload that re-announces live sessions must land
   // on the office.
+  // Fork: the open chat's agent is mid-turn (its card's dot is blue), and its live tool.
+  const chatWorking = chatAgentId !== null && terminalDrawer.statusFor(chatAgentId) === 'working';
+  const chatActivity =
+    chatAgentId !== null
+      ? [...(agentTools[chatAgentId] ?? [])].reverse().find((t) => !t.done)?.status
+      : undefined;
   const { lastLaunched } = terminalDrawer;
   const { showTerminal: showMobileTerminal } = mobileShell;
   useEffect(() => {
@@ -377,46 +445,69 @@ function App() {
     transport.send({ type: 'closeAgent', id });
   }, []);
 
-  const { reveal: revealTerminal } = terminalDrawer;
-  const handleClick = useCallback(
-    (agentId: number) => {
-      // If clicked agent is a sub-agent, focus the parent's terminal instead
-      const os = getOfficeState();
-      const focusId = os.terminalOwnerOf(agentId);
-      transport.send({ type: 'focusAgent', id: focusId });
-      // Standalone: focusAgent is a no-op server-side (there's no editor to
-      // raise a panel in), so focus is resolved here — reveal the agent's tab
-      // (desktop drawer) and slide to the terminal page (mobile). A Teammate
-      // without a terminal of its own runs in its Lead's, so it reveals that
-      // one (VS Code resolves the same way server-side).
-      const leadId = os.characters.get(focusId)?.leadAgentId;
-      const terminalId =
-        leadId !== undefined && !terminalAgentIds.includes(focusId) ? leadId : focusId;
-      if (terminalAgentIds.includes(terminalId)) {
-        revealTerminal(terminalId);
-        if (isMobile) showMobileTerminal();
-      }
-    },
-    [terminalAgentIds, isMobile, revealTerminal, showMobileTerminal],
-  );
-
   // Desktop card click. A card with a terminal pane is its tab: show that
   // pane and select + follow the character. Without one (VS Code, or a
   // watch-only standalone session) ask the host to raise the agent's own
   // terminal — VS Code shows the editor terminal, standalone has nothing to
   // show — and select its character so the office follows the click.
-  const { select: selectTerminal } = terminalDrawer;
-  const handleCardSelect = useCallback(
-    (agentId: number) => {
-      if (terminalAgentIds.includes(agentId)) {
-        selectTerminal(agentId);
-        return;
-      }
-      transport.send({ type: 'focusAgent', id: agentId });
-      getOfficeState().selectAndFollow(agentId);
-    },
-    [terminalAgentIds, selectTerminal],
-  );
+  const { select: selectTerminal, close: closeTerminal } = terminalDrawer;
+  // Fork: an agent's chat opens where its terminal would (desktop; a card click, a
+  // right-click on its character, its team-panel row or a notice), as a popup on a phone.
+  // Opening it answers the agent's call for attention: its bubble and notice go.
+  const openChat = (id: number) => {
+    getOfficeState().dismissBubble(id);
+    agentNotices.clear(id);
+    setChatAgentId(id);
+    if (!isMobile) closeTerminal();
+  };
+  // The chat's Terminal button: the agent's own terminal, or (a Teammate) its Lead's.
+  const terminalFor = (id: number): number | undefined => {
+    const leadId = getOfficeState().characters.get(id)?.leadAgentId;
+    if (terminalAgentIds.includes(id)) return id;
+    return leadId !== undefined && terminalAgentIds.includes(leadId) ? leadId : undefined;
+  };
+  const chatTerminalId = chatAgentId !== null ? terminalFor(chatAgentId) : undefined;
+  // A character clicked in the office (a sub-agent stands for its parent). Fork: its
+  // chat opens (desktop: where the terminal would; phone: a sliding sheet). The chat's
+  // Terminal button reveals the terminal; on a phone the office also follows the tap.
+  const handleClick = (agentId: number) => {
+    const os = getOfficeState();
+    const focusId = os.terminalOwnerOf(agentId);
+    if (isMobile) {
+      transport.send({ type: 'focusAgent', id: focusId });
+      os.selectAndFollow(focusId);
+    }
+    openChat(focusId);
+  };
+  const handleCardSelect = (agentId: number) => {
+    openChat(agentId);
+    getOfficeState().selectAndFollow(agentId);
+  };
+  // A terminal shown by other means (a launch, the Terminal button) takes the chat's place.
+  const terminalShown = terminalDrawer.isOpen;
+  useEffect(() => {
+    if (terminalShown && !isMobile) setChatAgentId(null);
+  }, [terminalShown, isMobile]);
+  const chatDocked = !isMobile && chatAgentId !== null && !terminalShown;
+  // Fork: on load the panel shows the team lead's chat (once the lead is known).
+  const leadChatOpened = useRef(false);
+  useEffect(() => {
+    if (isMobile) return;
+    const timer = setInterval(() => {
+      if (leadChatOpened.current) return clearInterval(timer);
+      const lead = [...getOfficeState().characters.values()].find(
+        (c) => c.isTeamLead && !c.isSubagent,
+      );
+      if (!lead) return;
+      leadChatOpened.current = true;
+      setChatAgentId((id) => id ?? lead.id);
+    }, 500);
+    const stop = setTimeout(() => clearInterval(timer), 15_000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [isMobile]);
 
   // A running conversation pressed in the desktop sidebar: its agent, as its
   // card would show it (its terminal pane, or focus without one). The phone's
@@ -426,13 +517,8 @@ function App() {
     null,
   );
 
-  const openAgentFromSidebar = useCallback(
-    (agentId: number) => {
-      getOfficeState().selectAndFollow(agentId);
-      handleCardSelect(agentId);
-    },
-    [handleCardSelect],
-  );
+  // Fork: a card click already selects and follows the character, then opens its chat.
+  const openAgentFromSidebar = handleCardSelect;
 
   const officeState = getOfficeState();
 
@@ -559,6 +645,8 @@ function App() {
         showAreas={effectiveShowAreas}
         activeAreaLabel={activeAreaLabel}
         tapSelectsFirst={isMobile}
+        onOpenChat={openChat}
+        onAgentMenu={isMobile ? undefined : (id, x, y) => setAgentMenu({ id, x, y })}
       />
 
       {!isDebugMode ? (
@@ -572,16 +660,40 @@ function App() {
               zoom={editor.zoom}
               onZoomChange={editor.handleZoomChange}
               sidebar={hasSidebar ? { open: sidebar.open, onToggle: sidebar.toggle } : undefined}
+              extra={
+                <>
+                  {usage.status?.installed && (
+                    <UsageMiniButton
+                      limits={usage.limits}
+                      providerName={usage.status.providerName}
+                    />
+                  )}
+                  <BuildingMiniButton officeState={officeState} />
+                </>
+              }
             />
           )}
-
-          {/* The provider's plan usage, top-left (Settings → Usage Bars). */}
-          {usage.status?.installed && (
-            <UsageBars
-              limits={usage.limits}
-              providerName={usage.status.providerName}
-              mobile={isMobile}
-            />
+          {/* Desktop: usage card (Settings → Usage Bars) and the building minimap
+              stack at top-left, building under the usage card. Mobile: usage top-left,
+              building as a chip top-right. */}
+          {isMobile ? (
+            <>
+              <BuildingMinimap officeState={officeState} mobile />
+              {usage.status?.installed && (
+                <UsageBars limits={usage.limits} providerName={usage.status.providerName} mobile />
+              )}
+            </>
+          ) : (
+            <div className="top-left-stack" style={{ left: USAGE_BARS_LEFT_PX }}>
+              {usage.status?.installed && (
+                <UsageBars
+                  limits={usage.limits}
+                  providerName={usage.status.providerName}
+                  mobile={false}
+                />
+              )}
+              <BuildingMinimap officeState={officeState} mobile={false} />
+            </div>
           )}
 
           {/* Vignette overlay */}
@@ -660,6 +772,7 @@ function App() {
               at z 0 — so every piece of UI over the office (zoom buttons,
               toolbar, cards, editor panels) always draws above them. */}
           <div className="absolute inset-0 z-0 pointer-events-none">
+            <AgentNotices officeState={officeState} agentTools={agentTools} onOpen={openChat} />
             <ToolOverlay
               officeState={officeState}
               agents={agents}
@@ -671,6 +784,7 @@ function App() {
               panRef={editor.panRef}
               onCloseAgent={handleCloseAgent}
               alwaysShowOverlay={alwaysShowOverlay}
+              onOpenChat={openChat}
             />
           </div>
         </>
@@ -813,6 +927,7 @@ function App() {
           onAddDirectory={directoryEditor.add}
           onEditDirectory={directoryEditor.edit}
           onCloseAgent={handleCloseAgent}
+          onOpenChat={handleClick}
           onReorder={officeReadOnly ? undefined : saveCardOrder}
           onOpenCharacters={officeReadOnly ? undefined : openCharacters}
           keyboardOpen={keyboard.keyboardOpen}
@@ -829,6 +944,11 @@ function App() {
               isSettingsOpen={isSettingsOpen}
               onToggleSettings={() => setIsSettingsOpen((v) => !v)}
               onSearch={setConversationSearch}
+              officeState={officeState}
+              agents={agents}
+              onOpenChat={openChat}
+              onAgentMenu={(id, x, y) => setAgentMenu({ id, x, y })}
+              onClose={sidebar.toggle}
             />
           )}
 
@@ -842,7 +962,9 @@ function App() {
           {!(isDebugMode && !terminalAvailable) && (
             <AgentCardBar
               agentIds={cardAgents}
-              activeAgentId={terminalAvailable ? terminalDrawer.shownAgentId : null}
+              activeAgentId={
+                chatDocked ? chatAgentId : terminalAvailable ? terminalDrawer.shownAgentId : null
+              }
               focusedAgentId={focusedAgentId}
               getAppearance={terminalDrawer.getAppearance}
               statusFor={terminalDrawer.statusFor}
@@ -855,6 +977,40 @@ function App() {
                 ) : undefined
               }
             />
+          )}
+
+          {/* Fork: the chat, docked where the terminal opens (same width, same handle). */}
+          {chatDocked && (
+            <div
+              className="relative h-full shrink-0 border-l-2 border-border bg-bg"
+              style={{ width: terminalDrawer.widthPx }}
+            >
+              <div
+                className="absolute top-0 left-0 bottom-0 z-40 cursor-col-resize hover:bg-accent"
+                style={{ width: TERMINAL_DRAWER_RESIZE_HANDLE_PX }}
+                onMouseDown={terminalDrawer.onResizeStart}
+                title="Drag to resize"
+              />
+              <ChatWindow
+                docked
+                agentId={chatAgentId}
+                faceOf={agentAvatar}
+                teammateFace={teammateAvatar}
+                title={chatTitle}
+                role={chatCharacter?.role ?? ''}
+                nickname={chatCharacter?.nickname ?? ''}
+                mentionables={mentionables}
+                pendingTool={
+                  chatAgentId !== null ? pendingTool(agentTools[chatAgentId]) : undefined
+                }
+                working={chatWorking}
+                activity={chatActivity}
+                onShowTerminal={
+                  chatTerminalId !== undefined ? () => selectTerminal(chatTerminalId) : undefined
+                }
+                onClose={() => setChatAgentId(null)}
+              />
+            </div>
           )}
 
           {/* Standalone with a terminal: terminalAvailable is only ever true when
@@ -923,6 +1079,51 @@ function App() {
         onClose={directoryEditor.close}
       />
 
+      <ChatWindow
+        agentId={isMobile ? chatAgentId : null}
+        faceOf={agentAvatar}
+        teammateFace={teammateAvatar}
+        title={chatTitle}
+        role={chatCharacter?.role ?? ''}
+        nickname={chatCharacter?.nickname ?? ''}
+        mentionables={mentionables}
+        pendingTool={chatAgentId !== null ? pendingTool(agentTools[chatAgentId]) : undefined}
+        working={chatWorking}
+        activity={chatActivity}
+        onShowTerminal={
+          chatTerminalId !== undefined
+            ? () => {
+                selectTerminal(chatTerminalId);
+                setChatAgentId(null);
+                showMobileTerminal();
+              }
+            : undefined
+        }
+        onClose={() => setChatAgentId(null)}
+      />
+
+      {agentMenu && menuCharacter && (
+        <AgentMenu
+          key={`${agentMenu.id}-${agentMenu.x}-${agentMenu.y}`}
+          agentId={agentMenu.id}
+          x={agentMenu.x}
+          y={agentMenu.y}
+          palette={menuCharacter.palette}
+          nickname={menuCharacter.nickname ?? ''}
+          role={menuCharacter.role ?? ''}
+          switchFrom={
+            isBrowserRuntime &&
+            terminalAgentIds.includes(agentMenu.id) &&
+            menuCharacter.leadAgentId === undefined
+              ? (getOfficeState().agentProviders.get(agentMenu.id) ?? 'claude')
+              : undefined
+          }
+          isTeammate={menuCharacter.leadAgentId !== undefined}
+          onOpenChat={() => openChat(agentMenu.id)}
+          onClose={() => setAgentMenu(null)}
+        />
+      )}
+
       <ChangelogModal
         isOpen={isChangelogOpen}
         onClose={() => setIsChangelogOpen(false)}
@@ -934,6 +1135,7 @@ function App() {
           open={menu.open}
           onOpen={menu.show}
           onClose={menu.close}
+          officeState={officeState}
           swipeRef={menu.swipe}
           onOpenSettings={() => setIsSettingsOpen(true)}
           showConversations={terminalAvailable}
@@ -1001,6 +1203,16 @@ function App() {
             });
           }
         }}
+        codexHooksInstalled={hooksInstalled['codex']}
+        onToggleCodexHooks={() =>
+          // Like the row above: toggles the actual install state (shown only
+          // once the server reported Codex's row).
+          transport.send({
+            type: 'setHooksEnabled',
+            providerId: 'codex',
+            enabled: hooksInstalled['codex'] !== true,
+          })
+        }
         showAreas={showAreas}
         onToggleShowAreas={onToggleShowAreas}
         showAreasAvailable={areasAvailable}

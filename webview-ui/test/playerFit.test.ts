@@ -72,8 +72,9 @@ describe('clampDrawerWidth and the office minimum', () => {
     expect(clampDrawerWidth(520, 1440, 260)).toBe(520);
   });
 
-  it('keeps the drawer its own minimum on a window too small for both', () => {
-    expect(clampDrawerWidth(5000, 800)).toBe(TERMINAL_DRAWER_MIN_WIDTH_PX);
+  it('lets a drag reach the toolbar on a window too small for the radio too', () => {
+    expect(clampDrawerWidth(5000, 800)).toBe(800 - MUSIC_PLAYER_TOOLBAR_ROOM_PX);
+    expect(clampDrawerWidth(5000, 882)).toBe(520); // no wider than the default there
     expect(clampDrawerWidth(100, 800, 260)).toBe(TERMINAL_DRAWER_MIN_WIDTH_PX);
   });
 });

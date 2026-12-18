@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import {
+  ARTIFACT_LIBRARY_URL,
   CAMERA_FOLLOW_LERP,
   CAMERA_FOLLOW_SNAP_THRESHOLD,
+  LIBRARY_AREA_LABEL,
   OFFICE_CANVAS_TEST_ID,
   PAN_MARGIN_FRACTION,
   ZOOM_MAX,
@@ -20,6 +22,7 @@ import type { EditorRenderState, SelectionRenderState } from '../engine/renderer
 import { renderFrame } from '../engine/renderer.js';
 import type { ButtonBounds } from '../engine/selectionButtons.js';
 import { selectionButtonAt as buttonAt } from '../engine/selectionButtons.js';
+import { mapOffset } from '../projection.js';
 import { EditTool, TILE_SIZE } from '../types.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
@@ -60,6 +63,10 @@ interface OfficeCanvasProps {
    *  character fires onClick (opens its terminal). Desktop keeps single-click
    *  focus with tap-again-to-deselect. */
   tapSelectsFirst?: boolean;
+  /** Right-click on an agent's character: open its chat window (fork feature). */
+  onOpenChat?: (agentId: number) => void;
+  /** Fork: a right-click on an agent opens its menu (at the pointer); else its chat. */
+  onAgentMenu?: (agentId: number, x: number, y: number) => void;
 }
 
 export function OfficeCanvas({
@@ -80,9 +87,14 @@ export function OfficeCanvas({
   showAreas,
   activeAreaLabel,
   tapSelectsFirst = false,
+  onOpenChat,
+  onAgentMenu,
 }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  // Fork: the render loop sets the zoom for a picked floor; a ref, so the loop needn't restart for it.
+  const zoomChangeRef = useRef(onZoomChange);
+  zoomChangeRef.current = onZoomChange;
   const offsetRef = useRef({ x: 0, y: 0 });
   // Middle-mouse pan state (imperative, no re-renders)
   const isPanningRef = useRef(false);
@@ -155,7 +167,25 @@ export function OfficeCanvas({
           officeState.cameraFollowId !== null
             ? officeState.characters.get(officeState.cameraFollowId)
             : undefined;
-        const cameraFocus = followCh ?? officeState.greeterCameraTarget;
+        // Fork: a floor picked on the building minimap: the zoom that fits it, then a
+        // glide to its middle (a manual pan or a followed agent cancels the glide).
+        const floor = officeState.floorFocus;
+        if (floor) {
+          officeState.floorFocus = null;
+          officeState.cameraFollowId = null;
+          const layout = officeState.getLayout();
+          const fit = Math.floor(
+            Math.min(w / (layout.cols * TILE_SIZE), h / (floor.rows * TILE_SIZE)),
+          );
+          officeState.floorCameraTarget = {
+            x: (layout.cols * TILE_SIZE) / 2,
+            y: (floor.row + floor.rows / 2) * TILE_SIZE,
+          };
+          const fitZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, fit));
+          if (fitZoom !== zoom) zoomChangeRef.current(fitZoom);
+        }
+        const cameraFocus =
+          followCh ?? officeState.greeterCameraTarget ?? officeState.floorCameraTarget;
         if (cameraFocus) {
           const layout = officeState.getLayout();
           const mapW = layout.cols * TILE_SIZE * zoom;
@@ -169,6 +199,7 @@ export function OfficeCanvas({
             Math.abs(dy) < CAMERA_FOLLOW_SNAP_THRESHOLD
           ) {
             panRef.current = { x: targetX, y: targetY };
+            if (cameraFocus === officeState.floorCameraTarget) officeState.floorCameraTarget = null;
           } else {
             panRef.current = {
               x: panRef.current.x + dx * CAMERA_FOLLOW_LERP,
@@ -187,6 +218,26 @@ export function OfficeCanvas({
         };
 
         const layout = officeState.getLayout();
+        // Fork: floors picked on the minimap: draw only their rows (not while editing).
+        const bands = isEditMode ? null : officeState.visibleFloors;
+        if (bands) {
+          const top = mapOffset(
+            w,
+            h,
+            layout.cols,
+            layout.rows,
+            zoom,
+            panRef.current.x,
+            panRef.current.y,
+          ).offsetY;
+          ctx.clearRect(0, 0, w, h);
+          ctx.save();
+          ctx.beginPath();
+          for (const band of bands) {
+            ctx.rect(0, top + band.row * TILE_SIZE * zoom, w, band.rows * TILE_SIZE * zoom);
+          }
+          ctx.clip();
+        }
         const { offsetX, offsetY } = renderFrame(
           ctx,
           w,
@@ -209,6 +260,7 @@ export function OfficeCanvas({
           activeAreaLabel,
           officeState.pets,
         );
+        if (bands) ctx.restore();
         offsetRef.current = { x: offsetX, y: offsetY };
 
         // Store delete/rotate button bounds for hit-testing
@@ -423,6 +475,12 @@ export function OfficeCanvas({
           petId,
           selectedAgentId: officeState.selectedAgentId,
           tile,
+          onLibraryTile: !!(
+            LIBRARY_AREA_LABEL &&
+            tile &&
+            officeState.layout.areaTiles?.[tile.row * officeState.layout.cols + tile.col] ===
+              LIBRARY_AREA_LABEL
+          ),
           getSeatAtTile: (col, row) => officeState.getSeatAtTile(col, row),
           getSeat: (seatId) => officeState.seats.get(seatId),
           getCharacter: (id) => officeState.characters.get(id),
@@ -619,10 +677,32 @@ export function OfficeCanvas({
       const pos = screenToWorld(clientX, clientY);
       if (!pos) return;
 
+      // Fork: a tap inside the library Area opens the artifact library in a new tab.
+      const libTile = screenToTile(clientX, clientY);
+      if (
+        LIBRARY_AREA_LABEL &&
+        libTile &&
+        officeState.layout.areaTiles?.[libTile.row * officeState.layout.cols + libTile.col] ===
+          LIBRARY_AREA_LABEL
+      ) {
+        // One way only: window.open with noopener returns null even when it did open
+        // the tab, so a "blocked, try an anchor" fallback opened the library twice. An
+        // anchor click works where window.open is blocked too.
+        const a = document.createElement('a');
+        a.href = ARTIFACT_LIBRARY_URL;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return;
+      }
+
       const hitId = officeState.getCharacterAt(pos.worldX, pos.worldY);
       if (hitId !== null) {
         // Dismiss any active bubble on click
         officeState.dismissBubble(hitId);
+        officeState.pet(hitId); // a cat purrs (fork feature)
         // Two-step (mobile): first tap selects + follows so the status label
         // shows; only a repeat tap on the same character opens its terminal.
         // Deselection is tapping empty floor, as ever.
@@ -753,6 +833,21 @@ export function OfficeCanvas({
     (e: React.MouseEvent) => {
       e.preventDefault();
       if (isEditMode) return;
+      // Right-click on an agent (not a sub-agent, which has no transcript of
+      // its own): its menu (fork), else its chat window.
+      const pos = screenToWorld(e.clientX, e.clientY);
+      const hitId = pos ? officeState.getCharacterAt(pos.worldX, pos.worldY) : null;
+      if (hitId !== null && !officeState.characters.get(hitId)?.isSubagent) {
+        if (onAgentMenu) {
+          onAgentMenu(hitId, e.clientX, e.clientY);
+          return;
+        }
+        if (onOpenChat) {
+          officeState.dismissBubble(hitId);
+          onOpenChat(hitId);
+          return;
+        }
+      }
       // Right-click to walk selected agent to tile
       if (officeState.selectedAgentId !== null) {
         const tile = screenToTile(e.clientX, e.clientY);
@@ -761,7 +856,7 @@ export function OfficeCanvas({
         }
       }
     },
-    [isEditMode, officeState, screenToTile],
+    [isEditMode, officeState, screenToTile, screenToWorld, onOpenChat, onAgentMenu],
   );
 
   // Wheel: Ctrl+wheel to zoom, plain wheel/trackpad to pan

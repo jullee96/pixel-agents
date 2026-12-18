@@ -1,0 +1,67 @@
+/**
+ * Who sits at each tagged room (fork feature), and how the office brings them in when
+ * they are away: a session resumes its last conversation; a teammate is asked of the team
+ * lead, who starts teammates. The rooms and people come from the site profile (site.ts);
+ * without one no tag is a button. DOM-free.
+ */
+import type { SeatOwner } from '../site.js';
+import { SITE } from '../site.js';
+
+export type { SeatOwner };
+
+// ponytail: sessions are pinned by id in the profile; a lead that starts a new
+// conversation needs its id updated there (or the server could look it up by nickname).
+export const SEAT_OWNERS: Readonly<Record<string, SeatOwner>> = SITE.seats ?? {};
+
+/** The team lead who starts teammates, if the profile names one. */
+export const TEAM_LEAD = SITE.teamLead;
+
+/** The models a seat can be started on, the agent menu's order. */
+export const SEAT_MODELS: ReadonlyArray<readonly [string, string]> = [
+  ['opus', 'Opus'],
+  ['sonnet', 'Sonnet'],
+  ['haiku', 'Haiku'],
+  ['fable', 'Fable'],
+];
+
+interface SeatCandidate {
+  id: number;
+  isSubagent?: boolean;
+  nickname?: string;
+  agentName?: string;
+}
+
+/** The office's agent that is this seat's owner, if it is in: a session by its
+ *  nickname, a teammate by its name (a lead may give a run a suffix: backend-fix). */
+export function seatAgent(
+  owner: SeatOwner,
+  characters: Iterable<SeatCandidate>,
+): number | undefined {
+  for (const c of characters) {
+    if (c.isSubagent) continue;
+    if (owner.kind === 'session' && c.nickname === owner.name) return c.id;
+    if (
+      owner.kind === 'teammate' &&
+      (c.agentName === owner.name || c.agentName?.startsWith(`${owner.name}-`))
+    ) {
+      return c.id;
+    }
+  }
+  return undefined;
+}
+
+const DEFAULT_REQUEST =
+  '사무실 {room} 태그에서 요청: {title}을(를) {model}로 띄워 줘. 이미 떠 있으면 그대로 둬.';
+
+/** What the team lead is asked when a teammate seat's owner is away. */
+export function teammateRequest(
+  room: string,
+  owner: SeatOwner,
+  modelLabel: string,
+  template: string = SITE.teammateRequest ?? DEFAULT_REQUEST,
+): string {
+  return template
+    .replace('{room}', room)
+    .replace('{title}', owner.title)
+    .replace('{model}', modelLabel);
+}

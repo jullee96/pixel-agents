@@ -53,6 +53,15 @@ let variants: VariantSource | null = null;
  * Set the character sprites (the cast's sheets, then external char_N.png) and
  * where their repeats come from, together: both describe the same cast.
  */
+/** A palette's cat-only pose frames (fork feature), null for anyone not a cat. */
+type CatExtrasSource = (palette: number) => SpriteData[] | null;
+let catExtrasOf: CatExtrasSource | null = null;
+
+/** Where the cats' extra poses come from; set just before setCharacterTemplates, which clears the cache. */
+export function setCatExtras(source: CatExtrasSource | null): void {
+  catExtrasOf = source;
+}
+
 export function setCharacterTemplates(
   data: LoadedCharacterData[],
   variantSource: VariantSource | null = null,
@@ -105,6 +114,17 @@ export interface CharacterSprites {
   reading: Record<Direction, [SpriteData, SpriteData]>;
   /** In the chair with nothing to do. */
   seated: Record<Direction, SpriteData>;
+  /** A cat's own poses (fork feature): purring, grooming, napping, meowing; front-facing. */
+  cat?: CatSprites;
+}
+
+export interface CatSprites {
+  purr: [SpriteData, SpriteData];
+  groom: [SpriteData, SpriteData];
+  nap: [SpriteData, SpriteData];
+  meow: SpriteData;
+  /** The side walk, 32px wide (the Gitcat pet's), in the pet's frame order. */
+  sideWalk?: { right: SpriteData[]; left: SpriteData[] };
 }
 
 const spriteCache = new Map<string, CharacterSprites>();
@@ -181,6 +201,22 @@ export function getCharacterSprites(
         [Dir.LEFT]: flip(rt[SEATED_FRAME]),
       },
     };
+    // Fork feature: a cat's own poses (CAT_EXTRA_FRAMES order).
+    const extra = catExtrasOf?.(palette);
+    if (extra && extra.length >= 7) {
+      sprites.cat = {
+        purr: [extra[0], extra[1]],
+        groom: [extra[2], extra[3]],
+        nap: [extra[4], extra[5]],
+        meow: extra[6],
+        ...(extra.length >= 11 && {
+          sideWalk: {
+            right: [extra[8], extra[9], extra[10]],
+            left: [extra[8], extra[9], extra[10]].map(flip),
+          },
+        }),
+      };
+    }
   } else {
     // Fallback: return transparent placeholder sprites (16×32)
     const e = emptySprite(16, 32);

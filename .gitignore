@@ -50,3 +50,7 @@ agent-orchestrator.yaml
 .ao/
 .serena/
 tasks/
+# Fork: this office's own values and layouts, kept off the repo (webview-ui/src/site.ts)
+webview-ui/site/site.json
+webview-ui/site/local/
+tools/fork-art/__pycache__/

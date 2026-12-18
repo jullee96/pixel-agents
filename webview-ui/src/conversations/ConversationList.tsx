@@ -402,7 +402,9 @@ export function ConversationRow({ conversation, where, onPress, statusFor, now, 
       {/* leading-none: the pixel font's line height opens a wide gap
           between the title and its Directory. */}
       <span className="flex-1 min-w-0 flex flex-col leading-none">
-        <span className="text-sm overflow-hidden text-ellipsis whitespace-nowrap">{title}</span>
+        <span className="conversation-title text-sm overflow-hidden text-ellipsis whitespace-nowrap">
+          {title}
+        </span>
         {where && (
           <span className="-mt-1 text-2xs text-text-muted overflow-hidden text-ellipsis whitespace-nowrap">
             {where}

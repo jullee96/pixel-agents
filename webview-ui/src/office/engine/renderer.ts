@@ -16,7 +16,6 @@ import {
   BUTTON_SHADOW_COLOR,
   CARPET_DEFAULT_ACCENT_COLOR,
   CARPET_DEFAULT_COLOR,
-  CHARACTER_SITTING_OFFSET_PX,
   CHARACTER_Z_SORT_OFFSET,
   DELETE_BUTTON_BG,
   DELETE_BUTTON_HOVER_BG,
@@ -45,12 +44,14 @@ import {
 } from '../../constants.js';
 import type { SelectionButton } from '../editor/editorState.js';
 import { getColorizedFloorSprite, hasFloorSprites, WALL_COLOR } from '../floorTiles.js';
+import { getCatalogEntry } from '../layout/furnitureCatalog.js';
 import { mapOffset } from '../projection.js';
 import {
   getCarpetJunctionSprite,
   getCarpetPaletteKey,
   hasCarpetSprites,
 } from '../sprites/carpetTiles.js';
+import { liveSprite } from '../sprites/liveDecor.js';
 import { getPetSprites } from '../sprites/petSpriteData.js';
 import { getCachedSprite, getOutlineSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_HEART_SPRITE, getCharacterSprites } from '../sprites/spriteData.js';
@@ -66,7 +67,7 @@ import type {
 } from '../types.js';
 import { CharacterState, TILE_SIZE, TileType } from '../types.js';
 import { getWallInstances, hasWallSprites, wallColorToHex } from '../wallTiles.js';
-import { getCharacterSprite } from './characters.js';
+import { getCharacterSprite, sittingOffsetPx } from './characters.js';
 import { renderMatrixEffect } from './matrixEffect.js';
 import { getPetSpriteData } from './petEntity.js';
 import type {
@@ -277,7 +278,7 @@ export function renderAreaLabels(
   const fontSize = Math.max(AREA_LABEL_FONT_SIZE_PX * zoom, AREA_LABEL_MIN_FONT_SIZE_PX);
 
   ctx.save();
-  ctx.font = `bold ${fontSize}px 'FS Pixel Sans'`;
+  ctx.font = `bold ${fontSize}px 'FS Pixel Sans', 'Galmuri11'`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -364,9 +365,34 @@ export function renderScene(
 ): void {
   const drawables: ZDrawable[] = [];
 
+  const now = new Date();
+  // Fork: a desk chair a cat sits on is drawn as a cat cushion.
+  const cushion = getCatalogEntry('CAT_CUSHION')?.sprite;
+  const catChairs = new Set<string>();
+  if (cushion) {
+    for (const ch of characters) {
+      if (
+        ch.seatId &&
+        ch.state === CharacterState.TYPE &&
+        getCharacterSprites(ch.palette, ch.repeat).cat
+      ) {
+        catChairs.add(ch.seatId.split(':')[0]);
+      }
+    }
+  }
+
   // Furniture
   for (const f of furniture) {
-    const cached = getCachedSprite(f.sprite, zoom);
+    if (cushion && f.uid && f.type !== 'CAT_TOWER' && catChairs.has(f.uid)) {
+      const cached = getCachedSprite(cushion, zoom);
+      const fx = offsetX + f.x * zoom;
+      // On the chair's seat tile (its bottom one).
+      const fy = offsetY + (f.y + f.sprite.length - cushion.length) * zoom;
+      drawables.push({ zY: f.zY, draw: (c) => c.drawImage(cached, fx, fy) });
+      continue;
+    }
+    // Fork: the clock and the windows follow the real time and season.
+    const cached = getCachedSprite(liveSprite(f.type, f.sprite, now) ?? f.sprite, zoom);
     const fx = offsetX + f.x * zoom;
     const fy = offsetY + f.y * zoom;
     if (f.mirrored) {
@@ -396,7 +422,7 @@ export function renderScene(
     const spriteData = getCharacterSprite(ch, sprites);
     const cached = getCachedSprite(spriteData, zoom);
     // Sitting offset: shift character down when seated so they visually sit in the chair
-    const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+    const sittingOffset = sittingOffsetPx(ch);
     // Anchor at bottom-center of character — round to integer device pixels
     const drawX = Math.round(offsetX + ch.x * zoom - cached.width / 2);
     const drawY = Math.round(offsetY + (ch.y + sittingOffset) * zoom - cached.height);

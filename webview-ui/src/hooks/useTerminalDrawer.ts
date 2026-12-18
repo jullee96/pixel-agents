@@ -9,6 +9,17 @@ import type { TerminalConnectionStatus } from '../terminal/terminalClient.js';
 import { clampDrawerWidth } from './drawerWidth.js';
 import { answersLaunch } from './launchLatch.js';
 
+const DRAWER_WIDTH_KEY = 'pixel-agents.drawerWidth';
+
+function storedDrawerWidth(): number {
+  try {
+    const px = Number(localStorage.getItem(DRAWER_WIDTH_KEY));
+    return px > 0 ? px : TERMINAL_DRAWER_DEFAULT_WIDTH_PX;
+  } catch {
+    return TERMINAL_DRAWER_DEFAULT_WIDTH_PX;
+  }
+}
+
 /** A character not (yet) in the office — the mug shot falls back to palette 0. */
 const DEFAULT_APPEARANCE: AgentAppearance = { palette: 0, repeat: 0 };
 
@@ -89,7 +100,8 @@ export function useTerminalDrawer({
   // The width the user asked for; what renders is that clamped to the
   // viewport, re-derived on every window resize so a window that narrows
   // while the drawer is open never pushes the office (and its cards) out.
-  const [preferredWidthPx, setPreferredWidthPx] = useState(TERMINAL_DRAWER_DEFAULT_WIDTH_PX);
+  // Fork: remembered per browser, so a reload keeps the width the user dragged to.
+  const [preferredWidthPx, setPreferredWidthPx] = useState(storedDrawerWidth);
   const [viewportPx, setViewportPx] = useState(() => window.innerWidth);
   useEffect(() => {
     const onResize = () => setViewportPx(window.innerWidth);
@@ -116,9 +128,11 @@ export function useTerminalDrawer({
     if (added.length === 0) return;
     const newest = added[added.length - 1];
     setActiveAgentId(newest);
-    setIsOpen(true);
     setLastOpened((prev) => ({ agentId: newest, seq: (prev?.seq ?? 0) + 1 }));
+    // Fork: only a launch made here opens the drawer. A reload's re-announced
+    // sessions leave the panel to the chat (the lead's, App opens it).
     if (answersLaunch(launchArmedAtRef.current, Date.now())) {
+      setIsOpen(true);
       setLastLaunched((prev) => ({ agentId: newest, seq: (prev?.seq ?? 0) + 1 }));
     }
     launchArmedAtRef.current = null;
@@ -152,15 +166,21 @@ export function useTerminalDrawer({
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = widthPx;
+      let latest = startWidth;
       const onMove = (ev: MouseEvent) => {
         // Dragging left (smaller clientX) widens the panel.
-        const next = startWidth + (startX - ev.clientX);
-        setPreferredWidthPx(clampDrawerWidth(next, window.innerWidth, besidePx));
+        latest = clampDrawerWidth(startWidth + (startX - ev.clientX), window.innerWidth, besidePx);
+        setPreferredWidthPx(latest);
       };
       const onUp = () => {
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
         document.body.style.userSelect = '';
+        try {
+          localStorage.setItem(DRAWER_WIDTH_KEY, String(latest));
+        } catch {
+          // Not remembered (private mode): this page keeps it.
+        }
       };
       // Suppress text selection while dragging over the terminal/office.
       document.body.style.userSelect = 'none';

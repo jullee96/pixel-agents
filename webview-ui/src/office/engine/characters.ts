@@ -1,4 +1,7 @@
 import {
+  CAT_NAP_AFTER_MS,
+  CAT_POSE_FRAME_MS,
+  CHARACTER_SITTING_OFFSET_PX,
   DEFAULT_MAX_CONTEXT_TOKENS,
   HELPER_FOLLOW_RADIUS_TILES,
   HELPER_STAND_UP_DELAY_SEC,
@@ -13,7 +16,7 @@ import {
   WANDER_PAUSE_MIN_SEC,
 } from '../../constants.js';
 import { findPath } from '../layout/tileMap.js';
-import type { CharacterSprites } from '../sprites/spriteData.js';
+import type { CatSprites, CharacterSprites } from '../sprites/spriteData.js';
 import { isReadingToolName } from '../toolUtils.js';
 import type { Character, Seat, SpriteData, TileType as TileTypeVal } from '../types.js';
 import { CharacterState, Direction, TILE_SIZE } from '../types.js';
@@ -21,6 +24,13 @@ import { startBlink } from './blink.js';
 
 /** Whether a tool should show the reading animation (vs typing). Taxonomy comes
  *  from the active HookProvider via the `providerCapabilities` message. */
+/** How far a character is drawn below its spot: seated agents sink into the
+ *  chair, and behind a desk (facing us) further, to reach it (fork). */
+export function sittingOffsetPx(ch: Character): number {
+  if (ch.state !== CharacterState.TYPE) return 0;
+  return CHARACTER_SITTING_OFFSET_PX + (ch.behindDeskPx ?? 0);
+}
+
 export function isReadingTool(tool: string | null): boolean {
   if (!tool) return false;
   return isReadingToolName(tool);
@@ -421,8 +431,36 @@ function settle(ch: Character, facing: Direction | null): void {
   ch.frameTimer = 0;
 }
 
+/**
+ * A cat's own pose for the moment (fork feature), or null for its ordinary one: purring
+ * when petted or when its finished turn waits to be checked, meowing (between ordinary
+ * frames) when it needs an answer, napping after a long rest in its chair, grooming while
+ * it stands about.
+ */
+export function catPose(ch: Character, cat: CatSprites, now: number): SpriteData | null {
+  const beat = Math.floor(now / CAT_POSE_FRAME_MS) % 2;
+  if (ch.pettedUntil !== undefined && now < ch.pettedUntil) return cat.purr[beat];
+  const resting = ch.state === CharacterState.TYPE && !ch.isActive && !ch.isSubagent;
+  const standing = ch.state === CharacterState.IDLE;
+  if (!resting && !standing) return null;
+  if (ch.bubbleType === 'permission' || (ch.bubbleType === 'waiting' && ch.waitingAwaitingInput)) {
+    return beat ? cat.meow : null;
+  }
+  if (ch.bubbleType === 'waiting') return cat.purr[beat];
+  if (resting && ch.restSince !== undefined && now - ch.restSince > CAT_NAP_AFTER_MS) {
+    return cat.nap[beat];
+  }
+  return standing ? cat.groom[beat] : null;
+}
+
+/** The pet's frames for the office's 4-step walk: the sheet's walk columns hold them as
+ *  1,0,2, and the side walk follows suit, so both play the pet's own 0,1,0,2. */
+const CAT_SIDE_WALK_ORDER = [1, 0, 2, 0] as const;
+
 /** Get the correct sprite frame for a character's current state and direction */
 export function getCharacterSprite(ch: Character, sprites: CharacterSprites): SpriteData {
+  const pose = sprites.cat ? catPose(ch, sprites.cat, performance.now()) : null;
+  if (pose) return pose;
   switch (ch.state) {
     case CharacterState.TYPE:
       // Resting in its chair (a turn over, or back from wandering). Helpers have no
@@ -432,8 +470,15 @@ export function getCharacterSprite(ch: Character, sprites: CharacterSprites): Sp
         return sprites.reading[ch.dir][ch.frame % 2];
       }
       return sprites.typing[ch.dir][ch.frame % 2];
-    case CharacterState.WALK:
+    case CharacterState.WALK: {
+      // A cat walks sideways on the pet's wide frames, in the pet's order (fork).
+      const side = sprites.cat?.sideWalk;
+      if (side && (ch.dir === Direction.RIGHT || ch.dir === Direction.LEFT)) {
+        const frames = ch.dir === Direction.RIGHT ? side.right : side.left;
+        return frames[CAT_SIDE_WALK_ORDER[ch.frame % 4]];
+      }
       return sprites.walk[ch.dir][ch.frame % 4];
+    }
     case CharacterState.IDLE:
       return sprites.walk[ch.dir][1];
     default:

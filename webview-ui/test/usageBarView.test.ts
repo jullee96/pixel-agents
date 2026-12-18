@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { USAGE_HEART_MAX_BPM } from '../src/constants.js';
 import {
+  accountState,
   formatDuration,
   freshnessLabel,
   heartBeatPeriodSec,
@@ -84,5 +85,44 @@ describe('freshnessLabel', () => {
     expect(freshnessLabel(undefined, NOW, 'Claude Code')).toBe(
       'Updates once a Claude Code session replies',
     );
+  });
+});
+
+describe('accountState (fork: Claude account chips)', () => {
+  const w = (used: number, ms: number) => ({ usedPercentage: used, resetsAt: inMs(ms) });
+  it('is out until the last full window resets', () => {
+    expect(
+      accountState(
+        {
+          type: 'usageLimits',
+          providerId: 'claude',
+          fiveHour: w(100, 3_600_000),
+          sevenDay: w(100, 7_200_000),
+        },
+        NOW,
+      ),
+    ).toEqual({ kind: 'out', reset: 'resets in 2h' });
+  });
+  it('is back once every full window has reset', () => {
+    expect(
+      accountState(
+        {
+          type: 'usageLimits',
+          providerId: 'claude',
+          fiveHour: w(100, -60_000),
+          sevenDay: w(40, 7_200_000),
+        },
+        NOW,
+      ),
+    ).toEqual({ kind: 'back' });
+  });
+  it('else shows the 5-hour share used, 0 past its reset', () => {
+    expect(
+      accountState({ type: 'usageLimits', providerId: 'claude', fiveHour: w(37.4, 60_000) }, NOW),
+    ).toEqual({ kind: 'used', percent: '37%' });
+    expect(
+      accountState({ type: 'usageLimits', providerId: 'claude', fiveHour: w(60, -1) }, NOW),
+    ).toEqual({ kind: 'used', percent: '0%' });
+    expect(accountState(undefined, NOW)).toEqual({ kind: 'unknown' });
   });
 });

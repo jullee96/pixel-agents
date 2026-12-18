@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 
+import { isKoreanMode, setKoreanMode } from '../i18n/koreanMode.js';
 import { officeRadio } from '../music/musicEngine.js';
 import { useOfficeRadio } from '../music/useOfficeRadio.js';
 import { isSoundEnabled, setSoundEnabled } from '../notificationSound.js';
@@ -31,6 +32,9 @@ interface SettingsModalProps {
    *  ~/.claude/settings.json. */
   hooksInstalled: boolean;
   onToggleHooksEnabled: () => void;
+  /** The same for Codex's hooks, undefined where the server has no Codex. */
+  codexHooksInstalled?: boolean;
+  onToggleCodexHooks: () => void;
   /** Whether the areas overlay is rendered outside of the Areas edit tool. */
   showAreas: boolean;
   onToggleShowAreas: () => void;
@@ -62,6 +66,8 @@ export function SettingsModal({
   onToggleWatchAllSessions,
   hooksInstalled,
   onToggleHooksEnabled,
+  codexHooksInstalled,
+  onToggleCodexHooks,
   showAreas,
   onToggleShowAreas,
   showAreasAvailable,
@@ -194,6 +200,11 @@ export function SettingsModal({
           </div>
         ))}
         <Checkbox
+          label="한국어 (Korean)"
+          checked={isKoreanMode()}
+          onChange={() => setKoreanMode(!isKoreanMode())}
+        />
+        <Checkbox
           label="Sound Notifications"
           checked={soundLocal}
           onChange={() => {
@@ -219,6 +230,13 @@ export function SettingsModal({
           checked={hooksInstalled}
           onChange={onToggleHooksEnabled}
         />
+        {codexHooksInstalled !== undefined && (
+          <Checkbox
+            label="Codex Hooks"
+            checked={codexHooksInstalled}
+            onChange={onToggleCodexHooks}
+          />
+        )}
         {usageBridge && (
           <>
             <Checkbox

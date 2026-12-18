@@ -7,7 +7,7 @@
  * (full bar, whatever was last reported), and the age of the numbers is shown.
  */
 
-import type { UsageWindow } from '../../../core/src/messages.js';
+import type { UsageLimits, UsageWindow } from '../../../core/src/messages.js';
 import {
   USAGE_BAR_LOW_FRACTION,
   USAGE_BAR_WARN_FRACTION,
@@ -45,6 +45,28 @@ export function usageBarView(window: UsageWindow | undefined, nowMs: number): Us
     percent: `${Math.round(remaining * 100)}%`,
     reset: `resets in ${formatDuration(resetAtMs - nowMs)}`,
   };
+}
+
+/** Fork: a Claude account at a glance, for its chip: out (a 5-hour or weekly window
+ *  full, until the last of them resets), back (every full window has reset since: usable
+ *  again), or the share of its 5-hour window used. */
+export type AccountState =
+  | { kind: 'out'; reset: string }
+  | { kind: 'back' }
+  | { kind: 'used'; percent: string }
+  | { kind: 'unknown' };
+
+export function accountState(limits: UsageLimits | undefined, nowMs: number): AccountState {
+  const full = [limits?.fiveHour, limits?.sevenDay].filter(
+    (w): w is UsageWindow => !!w && w.usedPercentage >= 100,
+  );
+  const until = Math.max(0, ...full.map((w) => w.resetsAt * 1000));
+  if (until > nowMs) return { kind: 'out', reset: `resets in ${formatDuration(until - nowMs)}` };
+  if (full.length > 0) return { kind: 'back' };
+  const five = limits?.fiveHour;
+  if (!five) return { kind: 'unknown' };
+  const used = five.resetsAt * 1000 <= nowMs ? 0 : Math.round(five.usedPercentage);
+  return { kind: 'used', percent: `${used}%` };
 }
 
 /** Seconds per heartbeat for a share left: the pace is proportional to it

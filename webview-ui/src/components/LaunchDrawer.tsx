@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import type { LaunchProviderId } from '../../../core/src/messages.js';
 import { LAUNCH_DRAWER_PENCIL_GAP_PX } from '../constants.js';
 import type { Directory } from '../hooks/useExtensionMessages.js';
 import { useLongPress } from '../hooks/useLongPress.js';
+import { getLaunchProvider, setLaunchProvider } from '../launchProvider.js';
+import { isBrowserRuntime } from '../runtime.js';
 import { DirectoryCharacterStrip } from './DirectoryCharacterStrip.js';
 import { Dropdown, DropdownItem } from './ui/Dropdown.js';
 import { PixelIcon } from './ui/PixelIcon.js';
@@ -131,6 +134,8 @@ export function LaunchDrawer({
         {pick && (
           <div className="shrink-0 px-12 pt-2 pb-4 text-sm text-text-muted">{pick.heading}</div>
         )}
+        {/* Standalone only: VS Code launches Claude Code in its own terminals. */}
+        {isBrowserRuntime && <LaunchProviderSwitch />}
         {/* DropdownItem hard-resets to border-none, so the separator lives on
             this wrapper. Pinned: it never scrolls away with the rows. */}
         <div
@@ -184,6 +189,40 @@ export function LaunchDrawer({
         </div>
       )}
     </Dropdown>
+  );
+}
+
+const LAUNCH_PROVIDERS: Array<{ id: LaunchProviderId; label: string }> = [
+  { id: 'claude', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+];
+
+/** Which CLI the rows below launch, remembered per browser (launchProvider.ts). Fork: the
+ *  roster above the toolbar shows it too. */
+export function LaunchProviderSwitch() {
+  const [provider, setProvider] = useState(getLaunchProvider);
+  return (
+    <div role="radiogroup" aria-label="Agent CLI" className="shrink-0 flex gap-4 px-12 pt-2 pb-6">
+      {LAUNCH_PROVIDERS.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={provider === id}
+          onClick={() => {
+            setLaunchProvider(id);
+            setProvider(id);
+          }}
+          className={`flex-1 px-8 py-1 text-sm border-2 rounded-none cursor-pointer whitespace-nowrap ${
+            provider === id
+              ? 'bg-accent border-accent text-white'
+              : 'bg-btn-bg border-border text-text-muted hover:text-text'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 

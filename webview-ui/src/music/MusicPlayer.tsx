@@ -21,7 +21,10 @@ import { clearRadioLift, setRadioLift } from './radioLift.js';
 import { RadioSettingsPanel } from './RadioSettingsPanel.js';
 import { keyLabel, songCode } from './songCode.js';
 import { useOfficeRadio } from './useOfficeRadio.js';
+import { useYoutubeMusic } from './useYoutubeMusic.js';
 import { VolumeControl } from './VolumeControl.js';
+import { youtubeMusic } from './youtubeMusic.js';
+import { YouTubePanel } from './YouTubePanel.js';
 
 /** Bar heights move in whole steps of this many px (pixel look). */
 const BAR_STEP_PX = 2;
@@ -142,6 +145,11 @@ const FRAME = {
  */
 export function MusicPlayer({ mobile }: { mobile: boolean }) {
   const radio = useOfficeRadio();
+  // Fork feature: with YouTube Music on, the bar's buttons, title and
+  // progress drive the YouTube player instead of the 8-bit radio.
+  const yt = useYoutubeMusic();
+  const youtube = yt.enabled;
+  const playing = youtube ? yt.playing : radio.playing;
   const [open, setOpen] = useState(false);
   // Phone only: whether the player is out (it starts tucked away each load).
   const [shown, setShown] = useState(false);
@@ -182,29 +190,34 @@ export function MusicPlayer({ mobile }: { mobile: boolean }) {
     <>
       {open && (
         <div className="self-stretch pointer-events-auto">
-          <RadioSettingsPanel mood={radio.mood} code={songCode(song)} />
+          <RadioSettingsPanel mood={radio.mood} code={songCode(song)} youtube={youtube} />
+        </div>
+      )}
+      {youtube && (
+        <div className="self-stretch pointer-events-auto">
+          <YouTubePanel />
         </div>
       )}
 
       <div
         ref={barRef}
-        className="pixel-panel relative flex items-center gap-6 px-6 py-4 pointer-events-auto"
+        className="fork-music pixel-panel relative flex items-center gap-6 px-6 py-4 pointer-events-auto"
         style={mobile ? undefined : { width: fit.width }}
       >
         <Button
           size="icon_lg"
-          variant={radio.playing ? 'active' : 'default'}
+          variant={playing ? 'active' : 'default'}
           className="w-32! h-32! shrink-0"
-          onClick={() => void officeRadio.toggle()}
-          aria-label={radio.playing ? 'Pause music' : 'Play music'}
-          title={radio.playing ? 'Pause music' : 'Play music'}
+          onClick={() => (youtube ? youtubeMusic.toggle() : void officeRadio.toggle())}
+          aria-label={playing ? 'Pause music' : 'Play music'}
+          title={playing ? 'Pause music' : 'Play music'}
         >
-          <PixelIcon name={radio.playing ? 'pause' : 'next'} />
+          <PixelIcon name={playing ? 'pause' : 'next'} />
         </Button>
         <Button
           size="icon_lg"
           className="w-32! h-32! shrink-0"
-          onClick={() => officeRadio.skip()}
+          onClick={() => (youtube ? youtubeMusic.next() : officeRadio.skip())}
           aria-label="Next tune"
           title="Next tune"
         >
@@ -212,15 +225,28 @@ export function MusicPlayer({ mobile }: { mobile: boolean }) {
         </Button>
         {fit.title && (
           <div className="flex-1 min-w-0 flex flex-col gap-2 leading-none ml-2">
-            <span className="text-xs text-text truncate" title={song.name}>
-              {song.name}
-            </span>
-            <span className="text-2xs text-text-muted truncate">
-              {MOODS[song.moodKey].label} · {keyLabel(song)}
-            </span>
+            {youtube ? (
+              <>
+                <span className="text-xs text-text truncate" title={yt.title} data-no-translate>
+                  {yt.title || 'YouTube Music'}
+                </span>
+                <span className="text-2xs text-text-muted truncate" data-no-translate>
+                  {yt.author || 'YouTube'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-xs text-text truncate" title={song.name}>
+                  {song.name}
+                </span>
+                <span className="text-2xs text-text-muted truncate">
+                  {MOODS[song.moodKey].label} · {keyLabel(song)}
+                </span>
+              </>
+            )}
           </div>
         )}
-        {fit.visualizer && <Visualizer playing={radio.playing} />}
+        {fit.visualizer && !youtube && <Visualizer playing={radio.playing} />}
         <VolumeControl volume={radio.volume} />
         <Button
           size="icon_lg"
@@ -235,7 +261,10 @@ export function MusicPlayer({ mobile }: { mobile: boolean }) {
         </Button>
         {/* The tune's progress, along the panel's foot. */}
         <div className="absolute left-0 right-0 bottom-0 h-2 bg-bg-dark" aria-hidden="true">
-          <div className="h-full bg-accent" style={{ width: `${radio.progress * 100}%` }} />
+          <div
+            className="h-full bg-accent"
+            style={{ width: `${(youtube ? yt.progress : radio.progress) * 100}%` }}
+          />
         </div>
       </div>
     </>

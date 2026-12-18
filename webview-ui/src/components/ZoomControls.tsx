@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -7,6 +8,7 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from '../constants.js';
+import { MeetingRecordButton } from './MeetingRecordButton.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 import { PixelText } from './ui/PixelText.js';
@@ -16,6 +18,8 @@ interface ZoomControlsProps {
   onZoomChange: (zoom: number) => void;
   /** The conversation sidebar's toggle, above the zoom buttons (only where there is a sidebar). */
   sidebar?: { open: boolean; onToggle: () => void };
+  /** Fork: more corner buttons under the record button (the folded usage card). */
+  extra?: ReactNode;
 }
 
 /**
@@ -87,7 +91,7 @@ export function MobileZoomLevel({ zoom }: { zoom: number }) {
   );
 }
 
-export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps) {
+export function ZoomControls({ zoom, onZoomChange, sidebar, extra }: ZoomControlsProps) {
   const flash = useZoomFlash(zoom);
   const [hovered, setHovered] = useState(false);
   // Bumped per toggle: remounts the icon so its pop plays (never on first paint).
@@ -99,18 +103,18 @@ export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps)
 
   return (
     <>
-      {/* Vertically stacked round buttons — top-left */}
+      {/* Vertically stacked buttons — top-left (fork: smaller, flat; ctl-btn) */}
       <div className="absolute top-8 left-8 z-10 flex flex-col gap-4">
         {sidebar && (
           <Button
-            size="icon_lg"
+            size="icon"
             variant={sidebar.open ? 'active' : 'default'}
             onClick={() => {
               setToggles((n) => n + 1);
               sidebar.onToggle();
             }}
             aria-pressed={sidebar.open}
-            className="border-border! shadow-pixel mb-4"
+            className="ctl-btn mb-4"
             title={sidebar.open ? 'Hide conversations' : 'Show conversations'}
           >
             <span key={toggles} className={`flex ${toggles > 0 ? 'pixel-pop' : ''}`}>
@@ -126,19 +130,19 @@ export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps)
           onMouseLeave={() => setHovered(false)}
         >
           <Button
-            size="icon_lg"
+            size="icon"
             onClick={() => onZoomChange(zoom + 1)}
             disabled={maxDisabled}
-            className="border-border! shadow-pixel disabled:hover:bg-btn-bg disabled:cursor-default disabled:opacity-(--btn-disabled-opacity)"
+            className="ctl-btn disabled:cursor-default disabled:opacity-(--btn-disabled-opacity)"
             title="Zoom in (Ctrl+Scroll)"
           >
             <PixelIcon name="zoomIn" />
           </Button>
           <Button
-            size="icon_lg"
+            size="icon"
             onClick={() => onZoomChange(zoom - 1)}
             disabled={minDisabled}
-            className="border-border! shadow-pixel disabled:hover:bg-btn-bg disabled:cursor-default disabled:opacity-(--btn-disabled-opacity)"
+            className="ctl-btn disabled:cursor-default disabled:opacity-(--btn-disabled-opacity)"
             title="Zoom out (Ctrl+Scroll)"
           >
             <PixelIcon name="zoomOut" />
@@ -149,6 +153,8 @@ export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps)
             className="left-full top-1/2 -translate-y-1/2 ml-12"
           />
         </div>
+        <MeetingRecordButton />
+        {extra}
       </div>
     </>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 import {
+  CAT_MUGSHOT_CROP_TOP_ROW,
   MUGSHOT_CROP_LEFT_COL,
   MUGSHOT_CROP_SIDE_PX,
   MUGSHOT_CROP_TOP_ROW,
@@ -47,7 +48,10 @@ export function CharacterMugShot({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const front = getCharacterSprites(palette, repeat).walk[Direction.DOWN][0];
+    const sprites = getCharacterSprites(palette, repeat);
+    const front = sprites.walk[Direction.DOWN][0];
+    // Fork: a cat (the Gitcat pet's shape) sits low in its frame, its head under its tail.
+    const top = sprites.cat ? CAT_MUGSHOT_CROP_TOP_ROW : cropTop;
     const full = getCachedSprite(front, zoom);
 
     const side = MUGSHOT_CROP_SIDE_PX * zoom;
@@ -55,7 +59,7 @@ export function CharacterMugShot({
     canvas.height = side;
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, side, side);
-    ctx.drawImage(full, MUGSHOT_CROP_LEFT_COL * zoom, cropTop * zoom, side, side, 0, 0, side, side);
+    ctx.drawImage(full, MUGSHOT_CROP_LEFT_COL * zoom, top * zoom, side, side, 0, 0, side, side);
   }, [palette, repeat, zoom, cropTop, sprites]);
 
   return (

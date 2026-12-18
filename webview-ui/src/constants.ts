@@ -1,4 +1,5 @@
 import type { ColorValue } from './components/ui/types.js';
+import { SITE } from './site.js';
 
 // ── Grid & Layout ────────────────────────────────────────────
 export const TILE_SIZE = 16;
@@ -41,6 +42,17 @@ export const MATRIX_TRAIL_DIM_THRESHOLD = 0.66;
 
 // ── Rendering ────────────────────────────────────────────────
 export const CHARACTER_SITTING_OFFSET_PX = 6;
+/** Fork: a seat behind a desk, facing us, sits this much lower still, so the
+ *  agent works at the desk instead of hovering above it (the desk art starts
+ *  11px into its tile). */
+export const CHARACTER_BEHIND_DESK_EXTRA_PX = 10;
+/** The same for a cat (fork): shorter, so less, or the monitor hides its face. */
+export const CAT_BEHIND_DESK_EXTRA_PX = 8;
+/** Fork: a cat resting this long goes to nap on a free cat tower in its room. */
+export const CAT_TOWER_AFTER_MS = 60_000;
+/** How far up a cat on a cat tower sits: on its platform (left seat), in its bed (right). */
+export const CAT_TOWER_PLATFORM_LIFT_PX = -28;
+export const CAT_TOWER_BED_LIFT_PX = -38;
 /** Office blinks, per character on its own clock. A gap is BLINK_GAP_MIN_SEC plus a random
  *  wait that is usually short and now and then long (exponential, mean BLINK_GAP_MEAN_SEC,
  *  capped at BLINK_GAP_MAX_SEC), stretched by BLINK_FOCUS_STRETCH while working at the desk
@@ -227,6 +239,16 @@ export const WHATS_NEW_FADE_MS = 1000;
 export const MAX_DELTA_TIME_SEC = 0.1;
 export const WAITING_BUBBLE_DURATION_SEC = 2.0;
 export const DISMISS_BUBBLE_FAST_FADE_SEC = 0.3;
+/** How long an arrow shows a message sent between two agents (fork feature). */
+export const MESSAGE_LINK_MS = 4000;
+/** Cats (fork feature): how long each frame of a cat's own poses shows. */
+export const CAT_POSE_FRAME_MS = 450;
+/** How long a cat rests in its chair before it curls up for a nap. */
+export const CAT_NAP_AFTER_MS = 45_000;
+/** How long a click keeps a cat purring. */
+export const CAT_PET_PURR_MS = 3_000;
+/** Space between a character's feet and its role tag, CSS px (fork feature). */
+export const ROLE_TAG_GAP_PX = 2;
 export const INACTIVE_SEAT_TIMER_MIN_SEC = 3.0;
 export const INACTIVE_SEAT_TIMER_RANGE_SEC = 2.0;
 export const AUTO_ON_FACING_DEPTH = 3;
@@ -408,6 +430,8 @@ export const TERMINAL_HIDE_RIBBON_REST_RATIO = 0.75;
 // LEFT = shift left/right (negative centres a square wider than the sprite).
 export const MUGSHOT_CROP_TOP_ROW = 0;
 export const MUGSHOT_CROP_LEFT_COL = -1;
+/** A cat's mug shot starts lower (fork): its face sits mid-frame, under its raised tail. */
+export const CAT_MUGSHOT_CROP_TOP_ROW = 11;
 export const MUGSHOT_CROP_SIDE_PX = 20;
 /** Integer sprite-pixel zoom. 2 = each sprite pixel is 2 px. */
 export const MUGSHOT_RENDER_ZOOM = 2;
@@ -445,6 +469,11 @@ export const TERMINAL_RESIZE_DEBOUNCE_MS = 100;
 export const TERMINAL_LINK_PROTOCOLS: readonly string[] = ['http:', 'https:'];
 /** window.open features for terminal links: no opener handle, no Referer. */
 export const TERMINAL_LINK_WINDOW_FEATURES = 'noopener,noreferrer';
+
+/** Fork: the published "아티팩트 서가" library artifact, opened from the 2F library nook. */
+export const ARTIFACT_LIBRARY_URL = SITE.library?.url ?? '';
+/** Fork: Area label whose tiles act as the library button (a tap opens ARTIFACT_LIBRARY_URL). */
+export const LIBRARY_AREA_LABEL = SITE.library?.area ?? ''; // '' = no library (site profile)
 /** THE plain-URL pattern of the terminal pane: one lookup (urlsOnLine) serves
  *  mouse clicks and touch taps, so a URL that is clickable is exactly one that
  *  is tappable. Equivalent to @xterm/addon-web-links' strictUrlRegex. Not
@@ -801,7 +830,7 @@ export const USAGE_BAR_LOW_FRACTION = 0.2;
 /** How often the bars re-read the clock (resets and "updated N ago" move with it). */
 export const USAGE_BAR_TICK_MS = 30_000;
 /** Distance from the office's left edge: past the 40px button column at left 8. */
-export const USAGE_BARS_LEFT_PX = 8 + 40 + 8;
+export const USAGE_BARS_LEFT_PX = 8 + 30 + 8;
 // ── Loading screen (a lamp-lit corner of the office while it loads) ──
 /** The loading screen's zoom, as the office counts it: DEVICE pixels per
  *  sprite pixel (the office at 5x on the phone, 3x on desktop). */

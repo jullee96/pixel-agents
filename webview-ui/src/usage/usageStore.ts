@@ -9,7 +9,12 @@
  * the seq it saw, and the request is answered once seq moves on.
  */
 
-import type { UsageBridgeStatus, UsageLimits } from '../../../core/src/messages.js';
+import type {
+  ClaudeAccounts,
+  ClaudeLogin,
+  UsageBridgeStatus,
+  UsageLimits,
+} from '../../../core/src/messages.js';
 
 export interface UsageEntry {
   status?: UsageBridgeStatus;
@@ -21,6 +26,10 @@ export interface UsageEntry {
 const EMPTY: UsageEntry = { seq: 0 };
 const entries = new Map<string, UsageEntry>();
 const listeners = new Set<() => void>();
+/** Fork: the Claude accounts (claudeAccounts), each one's usage under its usageKey. */
+let accounts: ClaudeAccounts | undefined;
+/** Fork: each account's login under way or just ended (claudeLogin), by account id. */
+let logins: Readonly<Record<string, ClaudeLogin>> = {};
 
 /** Take a usage message (useExtensionMessages). Returns whether it was one,
  *  accepted or not. A status needs a string providerId and a boolean
@@ -31,6 +40,20 @@ export function handleUsageMessage(msg: { type?: unknown; [key: string]: unknown
       const status = msg as unknown as UsageBridgeStatus;
       const prev = usageEntry(status.providerId);
       update(status.providerId, { ...prev, status, seq: prev.seq + 1 });
+    }
+    return true;
+  }
+  if (msg.type === 'claudeLogin') {
+    if (typeof msg.accountId === 'string') {
+      logins = { ...logins, [msg.accountId]: msg as unknown as ClaudeLogin };
+      for (const l of listeners) l();
+    }
+    return true;
+  }
+  if (msg.type === 'claudeAccounts') {
+    if (Array.isArray(msg.accounts)) {
+      accounts = msg as unknown as ClaudeAccounts;
+      for (const l of listeners) l();
     }
     return true;
   }
@@ -57,6 +80,16 @@ export function usageProviderId(): string | undefined {
   return undefined;
 }
 
+/** The Claude accounts, once the server has said (privileged offices only). */
+export function claudeAccounts(): ClaudeAccounts | undefined {
+  return accounts;
+}
+
+/** The Claude accounts' logins (the same object until one moves). */
+export function claudeLogins(): Readonly<Record<string, ClaudeLogin>> {
+  return logins;
+}
+
 /** Whether a request sent at `sentAtSeq` (null = none) still awaits its answer. */
 export function awaitingAnswer(entry: UsageEntry, sentAtSeq: number | null): boolean {
   return sentAtSeq !== null && entry.seq === sentAtSeq;
@@ -75,4 +108,6 @@ function update(providerId: string, entry: UsageEntry): void {
 /** Tests only: forget every entry. */
 export function resetUsageStoreForTests(): void {
   entries.clear();
+  accounts = undefined;
+  logins = {};
 }

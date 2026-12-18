@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { resumeConversation } from '../conversations/useConversations.js';
+import { getLaunchProvider } from '../launchProvider.js';
 import { transport } from '../transport/index.js';
 import type { Directory } from './useExtensionMessages.js';
 
@@ -15,7 +16,13 @@ export function useLaunchActions(expectLaunch: () => void) {
   const launch = useCallback(
     (directory: Directory, palette?: number) => {
       expectLaunch();
-      transport.send({ type: 'launchAgent', directoryPath: directory.path, palette });
+      // providerId: the CLI picked in the launch drawer (Claude Code or Codex).
+      transport.send({
+        type: 'launchAgent',
+        directoryPath: directory.path,
+        palette,
+        providerId: getLaunchProvider(),
+      });
     },
     [expectLaunch],
   );

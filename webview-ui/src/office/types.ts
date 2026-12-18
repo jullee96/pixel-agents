@@ -54,6 +54,8 @@ export interface Seat {
   /** Direction character faces when sitting (toward adjacent desk) */
   facingDir: Direction;
   assigned: boolean;
+  /** Fork: faces down onto a desk (behind it, from our side). */
+  behindDesk?: boolean;
 }
 
 export interface FurnitureInstance {
@@ -66,6 +68,9 @@ export interface FurnitureInstance {
   zY: number;
   /** Render-time horizontal flip flag (for mirrored side variants) */
   mirrored?: boolean;
+  /** Fork: the placed piece's uid and type (a chair a cat sits on draws a cushion). */
+  uid?: string;
+  type?: string;
 }
 
 export interface ToolActivity {
@@ -165,6 +170,17 @@ export interface OfficeLayout {
   areas?: AreaDefinition[];
   /** Per-tile Area label, parallel to tiles array. null = no area assignment. */
   areaTiles?: Array<string | null>;
+  /** Fork: the building's floors, top down (tools/fork-art/building_layout.py), for the
+   *  building minimap. Absent = one floor, no minimap. */
+  floors?: Floor[];
+}
+
+/** One floor of the building: its label (4F), what is on it, and its rows. */
+export interface Floor {
+  label: string;
+  name?: string;
+  row: number;
+  rows: number;
 }
 
 /** A blink clock (office/engine/blink.ts drives it). */
@@ -211,6 +227,8 @@ export interface Character extends Blinker {
   isActive: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
+  /** Fork: how much lower it sits behind a desk (Seat.behindDesk), refreshed every frame. */
+  behindDeskPx?: number;
   /** Active speech bubble type, or null if none showing */
   bubbleType: 'permission' | 'waiting' | null;
   /** Only meaningful while bubbleType === 'waiting': true when the agent went
@@ -258,6 +276,15 @@ export interface Character extends Blinker {
   leadAgentId?: number;
   /** True when lead spawns teammates via tmux (run_in_background Agent calls) */
   teamUsesTmux?: boolean;
+  /** The role the user gave this agent (fork feature); absent = none. */
+  role?: string;
+  /** The name the user calls this agent (fork feature): its nickname, else its session's
+   *  /rename; absent = none. Shown ahead of the role. */
+  nickname?: string;
+  /** When its turn ended (performance.now()): a cat naps after a long rest (fork feature). */
+  restSince?: number;
+  /** Until when a click's petting keeps a cat purring (fork feature). */
+  pettedUntil?: number;
 
   // -- Context gauge --
   /** Tokens in the agent's context as of its newest turn; 0 until reported.

@@ -35,6 +35,9 @@ interface MobileShellProps {
   onAddDirectory: () => void;
   onEditDirectory: (directory: Directory) => void;
   onCloseAgent: (agentId: number) => void;
+  /** An office-view tap on an agent card opens its chat sheet (desktop parity:
+   *  the bottom bar opens the chat, not the terminal). */
+  onOpenChat: (agentId: number) => void;
   /** Persist a dragged card order; absent in a read-only office. */
   onReorder?: (order: number[]) => void;
   /** Opens the Characters view; absent in a read-only office, which hides the
@@ -67,6 +70,7 @@ export function MobileShell({
   onAddDirectory,
   onEditDirectory,
   onCloseAgent,
+  onOpenChat,
   onReorder,
   onOpenCharacters,
   keyboardOpen,
@@ -145,7 +149,7 @@ export function MobileShell({
         // The accent border marks the showing pane, so it only exists on the
         // terminal page; the focused character keeps its tint on both.
         activeAgentId={shell.view === 'terminal' ? drawer.activeAgentId : null}
-        onSelectAgent={shell.selectCard}
+        onSelectAgent={(id) => (shell.view === 'office' ? onOpenChat(id) : shell.selectCard(id))}
         onCloseAgent={onCloseAgent}
         onReorder={onReorder}
         onLaunchDirectory={shell.launch}

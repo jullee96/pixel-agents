@@ -5,7 +5,7 @@ import { popClass, usePresence } from '../hooks/usePresence.js';
 import { useRosterLaunch } from '../hooks/useRosterLaunch.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { CharacterRow } from './CharacterPicker.js';
-import { LaunchDrawer } from './LaunchDrawer.js';
+import { LaunchDrawer, LaunchProviderSwitch } from './LaunchDrawer.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
@@ -118,6 +118,8 @@ export function BottomToolbar({
           onMouseEnter={rosterHover.keep}
           onMouseLeave={rosterHover.leave}
         >
+          {/* Fork: which CLI a pick launches, as in the drawer (standalone only). */}
+          {isBrowserRuntime && <LaunchProviderSwitch />}
           <CharacterRow
             onPick={menus.pick}
             onEdit={menus.edit}
@@ -133,7 +135,8 @@ export function BottomToolbar({
           />
         </div>
       )}
-      <div className="pointer-events-auto flex items-center gap-4 pixel-panel p-4">
+      {/* fork-toolbar: the fork restyles the bar in index.css (smaller, flat). */}
+      <div className="fork-toolbar pointer-events-auto flex items-center gap-4 pixel-panel p-4">
         {/* The + and, right of it, the roster's arrow: one card, two buttons,
             as on the phone's bar. The arrow points up while the roster is
             shut and turns down while it is open; a press toggles it. */}
