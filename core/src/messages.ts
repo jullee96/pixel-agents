@@ -58,6 +58,7 @@ export type ServerMessage =
   | ClaudeAccounts
   | ClaudeLogin
   | AgentModel
+  | OrgLoaded
   | AgentFiles
   | AgentLookChanged
   | YoutubeState
@@ -114,6 +115,7 @@ export type ClientMessage =
   | RequestClaudeAccounts
   | RequestAgentModel
   | SetAgentModel
+  | SaveOrg
   | AddClaudeAccount
   | LoginClaudeAccount
   | RenameClaudeAccount
@@ -676,6 +678,25 @@ export interface AgentModel {
   model: string;
 }
 
+export interface OrgLoaded {
+  type: 'orgLoaded';
+  org?: Org;
+  dismissed: boolean;
+}
+
+export interface Org {
+  company: string;
+  level: OrgLevel;
+  teams: OrgTeam[];
+}
+
+export type OrgLevel = 'division' | 'team' | 'part' | 'member';
+
+export interface OrgTeam {
+  name: string;
+  parts: string[];
+}
+
 export interface AgentFiles {
   type: 'agentFiles';
   agentId: number;
@@ -1003,6 +1024,11 @@ export interface SetAgentModel {
 }
 
 export type ModelAlias = 'fable' | 'opus' | 'sonnet' | 'haiku';
+
+export interface SaveOrg {
+  type: 'saveOrg';
+  org?: Org;
+}
 
 export interface AddClaudeAccount {
   type: 'addClaudeAccount';

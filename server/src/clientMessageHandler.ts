@@ -73,6 +73,7 @@ import {
 import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
+import { orgMessage, saveOrg } from './org.js';
 import { getPaletteCount } from './paletteAssigner.js';
 import { queryClaudeCommands } from './providers/hook/claude/claudeUsagePoll.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
@@ -594,6 +595,11 @@ export function handleClientMessage(
       );
       break;
     }
+
+    case 'saveOrg':
+      // Fork: the setup wizard's organization (or "later").
+      store.broadcast(saveOrg(msg.org));
+      break;
 
     case 'requestClaudeAccounts': {
       // Fork: an agent's menu asks which account each agent runs on (its process's env).
@@ -1219,6 +1225,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   resendAgentActivity(send, store);
   for (const roleMsg of agentRoleMessages(store)) send(roleMsg);
   for (const nickMsg of agentNicknameMessages(store, getHookProvider())) send(nickMsg);
+  send(orgMessage());
 
   // 9. Re-announce live terminals AFTER existingAgents, so a browser that
   // reloaded (or a second tab) rebuilds its drawer tabs. The PTY outlives the

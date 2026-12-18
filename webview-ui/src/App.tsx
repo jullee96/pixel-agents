@@ -15,6 +15,7 @@ import { EditActionBar } from './components/EditActionBar.js';
 import { IntroBubble } from './components/IntroBubble.js';
 import { LoadingScene } from './components/LoadingScene.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
+import { OrgWizard } from './components/OrgWizard.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { TerminalDrawer } from './components/TerminalDrawer.js';
 import { TerminalHideRibbon } from './components/TerminalHideRibbon.js';
@@ -60,6 +61,7 @@ import { migrateLayoutColors } from './office/layout/layoutSerializer.js';
 import { overlayProjection } from './office/projection.js';
 import { getPetCount } from './office/sprites/petSpriteData.js';
 import { type Character, EditTool, type OfficeLayout, TILE_SIZE } from './office/types.js';
+import { orgState, subscribeOrg } from './org/orgStore.js';
 import { isBrowserRuntime, isE2E } from './runtime.js';
 import { installTestHooks } from './testHooks.js';
 import { transport } from './transport/index.js';
@@ -206,6 +208,17 @@ function App() {
 
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  // Fork: the organization setup wizard: opens by itself once while nothing is set
+  // ('auto', whose "Later" stops that), or from Settings ('manual').
+  const org = useSyncExternalStore(subscribeOrg, orgState);
+  const [orgWizard, setOrgWizard] = useState<'auto' | 'manual' | null>(null);
+  const orgAutoShown = useRef(false);
+  useEffect(() => {
+    if (orgAutoShown.current || !isBrowserRuntime || officeReadOnly) return;
+    if (!org || org.org || org.dismissed) return;
+    orgAutoShown.current = true;
+    setOrgWizard('auto');
+  }, [org, officeReadOnly]);
   // The Layout editor's panel, kept on screen while it rolls shut.
   const editorPanel = usePresence(editor.isEditMode);
   const sidebar = useConversationSidebar(terminalAvailable, officeReadOnly);
@@ -1230,6 +1243,14 @@ function App() {
         }}
         onExportLayout={handleExportLayout}
         onImportLayout={handleImportLayout}
+        onOpenOrg={isBrowserRuntime && !officeReadOnly ? () => setOrgWizard('manual') : undefined}
+      />
+
+      <OrgWizard
+        isOpen={orgWizard !== null}
+        org={org?.org}
+        auto={orgWizard === 'auto'}
+        onClose={() => setOrgWizard(null)}
       />
 
       {showMigrationNotice && (

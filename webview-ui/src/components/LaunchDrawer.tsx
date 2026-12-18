@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { LaunchProviderId } from '../../../core/src/messages.js';
 import { LAUNCH_DRAWER_PENCIL_GAP_PX } from '../constants.js';
 import type { Directory } from '../hooks/useExtensionMessages.js';
 import { useLongPress } from '../hooks/useLongPress.js';
 import { getLaunchProvider, setLaunchProvider } from '../launchProvider.js';
+import { orgRoleNames, orgState, subscribeOrg } from '../org/orgStore.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { DirectoryCharacterStrip } from './DirectoryCharacterStrip.js';
 import { MODELS } from './modelNames.js';
@@ -96,6 +97,9 @@ export function LaunchDrawer({
   // Fork: a roster pick's role and model, fresh on every opening.
   const [role, setRole] = useState('');
   const [model, setModel] = useState('');
+  // Fork: the organization's team and part names, offered in the role field.
+  const org = useSyncExternalStore(subscribeOrg, orgState);
+  const roleNames = orgRoleNames(org?.org);
   useEffect(() => {
     if (!isOpen) return;
     setRole('');
@@ -163,8 +167,14 @@ export function LaunchDrawer({
               aria-label="Role"
               placeholder="e.g. reviewer, researcher"
               onChange={(e) => setRole(e.target.value)}
+              list="org-role-names"
               className="text-sm py-2 px-4 bg-bg border-2 border-border rounded-none text-text"
             />
+            <datalist id="org-role-names">
+              {roleNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
             <div role="radiogroup" aria-label="Model" className="flex gap-4">
               {[{ alias: '', label: 'Default' }, ...MODELS].map(({ alias, label }) => (
                 <button

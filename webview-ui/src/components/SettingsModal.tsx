@@ -50,6 +50,8 @@ interface SettingsModalProps {
   onExportLayout: () => void;
   /** Browser-native layout import from a chosen file (standalone only). */
   onImportLayout: (file: File) => void;
+  /** Fork: opens the organization setup wizard (standalone only). */
+  onOpenOrg?: () => void;
 }
 
 export function SettingsModal({
@@ -77,6 +79,7 @@ export function SettingsModal({
   onToggleShowHostDirectories,
   onExportLayout,
   onImportLayout,
+  onOpenOrg,
 }: SettingsModalProps) {
   // The office radio's player is a per-browser setting the radio keeps itself.
   const radio = useOfficeRadio();
@@ -103,6 +106,16 @@ export function SettingsModal({
             }}
           >
             Open Sessions Folder
+          </MenuItem>
+        )}
+        {onOpenOrg && (
+          <MenuItem
+            onClick={() => {
+              onClose();
+              onOpenOrg();
+            }}
+          >
+            Organization setup
           </MenuItem>
         )}
         <MenuItem

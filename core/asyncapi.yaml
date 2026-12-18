@@ -137,6 +137,7 @@ components:
         - $ref: '#/components/schemas/ClaudeAccounts'
         - $ref: '#/components/schemas/ClaudeLogin'
         - $ref: '#/components/schemas/AgentModel'
+        - $ref: '#/components/schemas/OrgLoaded'
         - $ref: '#/components/schemas/AgentFiles'
         - $ref: '#/components/schemas/AgentLookChanged'
         - $ref: '#/components/schemas/YoutubeState'
@@ -197,6 +198,7 @@ components:
         - $ref: '#/components/schemas/RequestClaudeAccounts'
         - $ref: '#/components/schemas/RequestAgentModel'
         - $ref: '#/components/schemas/SetAgentModel'
+        - $ref: '#/components/schemas/SaveOrg'
         - $ref: '#/components/schemas/AddClaudeAccount'
         - $ref: '#/components/schemas/LoginClaudeAccount'
         - $ref: '#/components/schemas/RenameClaudeAccount'
@@ -2112,6 +2114,71 @@ components:
           type: integer
         providerId:
           $ref: '#/components/schemas/LaunchProviderId'
+
+    OrgLevel:
+      description: The office owner's level in the organization (fork feature).
+      type: string
+      enum: [division, team, part, member]
+
+    OrgTeam:
+      description: One team under the office owner, with its parts.
+      type: object
+      additionalProperties: false
+      required: [name, parts]
+      properties:
+        name:
+          type: string
+        parts:
+          type: array
+          items:
+            type: string
+
+    Org:
+      description: >-
+        The organization set in the setup wizard (fork feature): the company,
+        the office owner's level and, from team lead up, the teams and parts
+        under them. Kept in ~/.pixel-agents/org.json; org.md, which every
+        Claude agent reads, is rendered from it.
+      type: object
+      additionalProperties: false
+      required: [company, level, teams]
+      properties:
+        company:
+          type: string
+        level:
+          $ref: '#/components/schemas/OrgLevel'
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgTeam'
+
+    OrgLoaded:
+      description: >-
+        The organization (fork feature), sent on connect and broadcast when
+        saved. No `org` and not `dismissed`: never set, so the wizard opens.
+      type: object
+      additionalProperties: false
+      required: [type, dismissed]
+      properties:
+        type:
+          const: orgLoaded
+        org:
+          $ref: '#/components/schemas/Org'
+        dismissed:
+          type: boolean
+
+    SaveOrg:
+      description: >-
+        Save the organization from the setup wizard (fork feature), or, with
+        no `org`, remember that the wizard was put off ("later").
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: saveOrg
+        org:
+          $ref: '#/components/schemas/Org'
 
     ClaudeAccounts:
       description: >-
