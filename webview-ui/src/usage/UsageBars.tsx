@@ -318,6 +318,8 @@ export function UsageBars({ limits: providerLimits, providerName, mobile }: Usag
     view: usageBarView(w, now),
   }));
   const spend = limits?.spendLimit ? usageBarView(limits.spendLimit, now) : null;
+  // Fork: Codex's plan usage too, under Claude's (the server reads it from Codex's rollouts).
+  const codex = useSyncExternalStore(subscribeUsage, () => usageEntry('codex')).limits;
   // Folded (remembered per browser): to its header line on a phone, to the corner
   // button (UsageMiniButton) on a desktop.
   const folded = useFolded();
@@ -360,6 +362,20 @@ export function UsageBars({ limits: providerLimits, providerName, mobile }: Usag
           ))}
           {spend && (
             <UsageRow name="Spend limit" view={spend} extra={dollars(limits?.spendLimit)} />
+          )}
+          {(codex?.fiveHour || codex?.sevenDay) && (
+            <>
+              <div
+                className="usage-sub"
+                data-no-translate
+                title={freshnessLabel(codex.updatedAt, now, 'Codex')}
+              >
+                <span className="usage-logo usage-logo-codex" aria-hidden />
+                Codex
+              </div>
+              <UsageRow name="Session (5 hours)" view={usageBarView(codex.fiveHour, now)} />
+              <UsageRow name="Weekly (7 days)" view={usageBarView(codex.sevenDay, now)} />
+            </>
           )}
         </>
       )}

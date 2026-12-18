@@ -24,6 +24,7 @@ import {
   usageKey,
 } from './claudeAccounts.js';
 import {
+  CODEX_USAGE_POLL_MS,
   PIXEL_AGENTS_DIR,
   USAGE_LIMITS_FILE_NAME,
   USAGE_POLL_MS,
@@ -31,6 +32,7 @@ import {
 } from './constants.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
 import { queryClaudeUsage, usageFromGetUsage } from './providers/hook/claude/claudeUsagePoll.js';
+import { latestCodexUsage } from './providers/hook/codex/codex.js';
 import { hookProviderById, hookProviders } from './providers/index.js';
 import { isRecord } from './serverConfig.js';
 
@@ -170,6 +172,13 @@ export function startClaudeUsagePoll(onChange: (message: UsageLimits) => void): 
   };
   void poll();
   setInterval(() => void poll(), USAGE_POLL_MS).unref();
+  // Fork: Codex's too, shown under Claude's in the same card.
+  const pollCodex = () => {
+    const limits = latestCodexUsage();
+    if (limits && recordUsage('codex', limits, Date.now())) onChange(usageLimitsMessage('codex'));
+  };
+  pollCodex();
+  setInterval(pollCodex, CODEX_USAGE_POLL_MS).unref();
 }
 
 /** Fork: a Claude account at its 5-hour or weekly limit until that window resets (the
@@ -221,6 +230,8 @@ export function usageSnapshotMessages(): Array<UsageBridgeStatus | UsageLimits> 
         .map((a) => usageKey(a.id))
         .filter((key) => key !== 'claude')
         .map(usageLimitsMessage),
+      // Fork: Codex's, once its rollouts have told it.
+      stored().codex ? usageLimitsMessage('codex') : [],
     );
 }
 

@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { isRecord } from '../../../../../core/src/isRecord.js';
-import type { AgentEvent, HookProvider } from '../../../../../core/src/provider.js';
+import type { AgentEvent, HookProvider, ReportedUsage } from '../../../../../core/src/provider.js';
 import { BASH_COMMAND_DISPLAY_MAX_LENGTH } from '../../../constants.js';
 import { SETTINGS_BACKUP_SUFFIX } from '../claude/constants.js';
 import {
@@ -237,6 +237,65 @@ export function recentSessions(maxAgeMs: number): Array<SessionMeta & { transcri
     }
   }
   return out;
+}
+
+const USAGE_TAIL_BYTES = 256 * 1024;
+
+/** Fork: Codex's plan limits as its newest rollouts last recorded them. Its token_count
+ *  events carry rate_limits, whose windows are told apart by length (300 min, a week).
+ *  ponytail: only the last 256 KB of each rollout; a longer tool output there hides it. */
+export function latestCodexUsage(): ReportedUsage | null {
+  const files = recentDayDirs()
+    .flatMap((dir) => {
+      try {
+        return fs
+          .readdirSync(dir)
+          .filter((n) => n.startsWith('rollout-') && n.endsWith('.jsonl'))
+          .map((n) => {
+            const file = path.join(dir, n);
+            return { file, mtime: fs.statSync(file).mtimeMs };
+          });
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => b.mtime - a.mtime);
+  for (const { file } of files.slice(0, 5)) {
+    let text: string;
+    try {
+      const fd = fs.openSync(file, 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const buf = Buffer.alloc(Math.min(size, USAGE_TAIL_BYTES));
+        fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+        text = buf.toString('utf-8');
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      continue;
+    }
+    for (const line of text.split('\n').reverse()) {
+      if (!line.includes('"rate_limits"')) continue;
+      let limits: unknown;
+      try {
+        limits = (JSON.parse(line) as { payload?: { rate_limits?: unknown } }).payload?.rate_limits;
+      } catch {
+        continue;
+      }
+      if (!isRecord(limits)) continue;
+      const usage: ReportedUsage = {};
+      for (const w of [limits.primary, limits.secondary]) {
+        if (!isRecord(w) || typeof w.used_percent !== 'number') continue;
+        if (typeof w.resets_at !== 'number') continue;
+        const window = { usedPercentage: w.used_percent, resetsAt: w.resets_at };
+        if (w.window_minutes === 300) usage.fiveHour = window;
+        else if (w.window_minutes === 10080) usage.sevenDay = window;
+      }
+      if (usage.fiveHour || usage.sevenDay) return usage;
+    }
+  }
+  return null;
 }
 
 // ── Hooks ──

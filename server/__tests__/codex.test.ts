@@ -12,6 +12,7 @@ import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import {
   codexProvider,
   formatToolStatus,
+  latestCodexUsage,
   parseTranscriptLine,
   recentSessions,
 } from '../src/providers/hook/codex/codex.js';
@@ -220,6 +221,27 @@ describe('codex sessions and hooks.json', () => {
     const found = recentSessions(60_000);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ sessionId: 's-main', cwd: '/work/app', transcriptPath: file });
+  });
+
+  it("reads Codex's plan usage from its newest token_count, windows by length", () => {
+    expect(latestCodexUsage()).toBeNull();
+    const file = writeRollout('s-usage', '/work/app');
+    const tokenCount = (used: number) =>
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'token_count',
+          rate_limits: {
+            primary: { used_percent: 50, window_minutes: 10080, resets_at: 2000 },
+            secondary: { used_percent: used, window_minutes: 300, resets_at: 1000 },
+          },
+        },
+      });
+    fs.appendFileSync(file, tokenCount(12) + '\n' + tokenCount(34) + '\n');
+    expect(latestCodexUsage()).toEqual({
+      fiveHour: { usedPercentage: 34, resetsAt: 1000 },
+      sevenDay: { usedPercentage: 50, resetsAt: 2000 },
+    });
   });
 
   it("gives a launched agent its folder's new session; adopts others only with Watch All", () => {

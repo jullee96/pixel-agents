@@ -209,6 +209,8 @@ export const USAGE_LIMITS_FILE_NAME = 'usage-limits.json';
 export const USAGE_UNCHANGED_REFRESH_MS = 60_000;
 /** Fork: how often the server asks Claude Code for the plan limits (/usage data). */
 export const USAGE_POLL_MS = 5 * 60_000;
+/** Fork: how often Codex's usage is re-read from its rollouts (a file read, so cheap). */
+export const CODEX_USAGE_POLL_MS = 60_000;
 
 // ── Avatar Customization ────────────────────────────────────
 /** The character profiles agents are drawn from, in the persistence dir (shared by both surfaces). */

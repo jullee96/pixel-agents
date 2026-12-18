@@ -2270,6 +2270,19 @@
   border-radius: 3px;
   background: #d97757;
 }
+/* Fork: Codex's section, under Claude's rows. */
+.usage-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e7e7e7;
+}
+.usage-logo-codex {
+  background: #e7e7e7;
+}
 .usage-row {
   display: flex;
   flex-direction: column;
