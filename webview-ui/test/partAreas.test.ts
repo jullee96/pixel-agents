@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { partAreaOf, partRules } from '../src/office/engine/partAreas.js';
+import { orgPartRules, partAreaOf, partRules } from '../src/office/engine/partAreas.js';
 
 // A made-up site profile: the real one is each office's own (site/site.json).
 const rules = partRules({
@@ -28,5 +28,18 @@ describe('partAreaOf (fork)', () => {
 
   it('seats nobody by part without a profile', () => {
     expect(partAreaOf({ agentName: 'web-front', isTeamLead: true }, [], '')).toBeUndefined();
+  });
+
+  it("seats by the org's part names first, then the profile's rules", () => {
+    const org = {
+      company: 'Acme',
+      level: 'division' as const,
+      teams: [{ name: 'Ops', parts: ['Network 파트', 'C++ 파트'] }],
+    };
+    const both = [...orgPartRules(org), ...rules];
+    expect(partAreaOf({ role: 'network backend' }, both, '')).toBe('Network 파트');
+    expect(partAreaOf({ role: 'c++ tools' }, both, '')).toBe('C++ 파트');
+    expect(partAreaOf({ role: 'api designer' }, both, '')).toBe('Backend room');
+    expect(orgPartRules(undefined)).toEqual([]);
   });
 });

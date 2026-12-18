@@ -4,6 +4,7 @@ import type { OfficeState } from '../office/engine/officeState.js';
 import { onFloorsPicked, readPicked, showFloors, writePicked } from '../office/floors.js';
 import type { Floor, OfficeLayout } from '../office/types.js';
 import { TILE_SIZE } from '../office/types.js';
+import { orgState, subscribeOrg } from '../org/orgStore.js';
 import { Button } from './ui/Button.js';
 
 /** The building in a corner (fork feature): a glass tower turned 45°, a storey per floor
@@ -51,6 +52,10 @@ function setDesktopFolded(folded: boolean): void {
   writeFolded(folded);
   foldListeners.forEach((l) => l());
 }
+/** The building's name on its chip: the company from the setup wizard, else 건물. */
+function useBuildingName(): string {
+  return useSyncExternalStore(subscribeOrg, () => orgState()?.org?.company || '건물');
+}
 function useDesktopFolded(): boolean {
   return useSyncExternalStore(
     (l) => {
@@ -90,6 +95,7 @@ export function BuildingMinimap({
   mobile?: boolean;
 }) {
   const [, setTick] = useState(0);
+  const name = useBuildingName();
   /** The floors shown, by label; empty = all. */
   const [picked, setPicked] = useState<string[]>([]);
   const [mobileFolded, setMobileFolded] = useState(() => readFolded(true));
@@ -152,7 +158,9 @@ export function BuildingMinimap({
   };
   const head = (
     <button type="button" className="bm-head" onClick={toggle} aria-expanded={!folded}>
-      <span>건물 · {picked.length ? picked.join('+') : '전체'}</span>
+      <span>
+        {name} · {picked.length ? picked.join('+') : '전체'}
+      </span>
       <span aria-hidden>{folded ? '▸' : '▾'}</span>
     </button>
   );
@@ -302,9 +310,10 @@ export function BuildingMinimap({
  */
 export function BuildingMiniButton({ officeState }: { officeState: OfficeState }) {
   const folded = useDesktopFolded();
+  const name = useBuildingName();
   if (!folded || !officeState.getLayout().floors?.length) return null;
   const shown = readPicked();
-  const title = `건물 · ${shown.length ? shown.join('+') : '전체'} (누르면 펼쳐요)`;
+  const title = `${name} · ${shown.length ? shown.join('+') : '전체'} (누르면 펼쳐요)`;
   return (
     <Button
       size="icon"

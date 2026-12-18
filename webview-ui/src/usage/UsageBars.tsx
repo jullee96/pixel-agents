@@ -368,9 +368,9 @@ export function UsageBars({ limits: providerLimits, providerName, mobile }: Usag
 }
 
 /**
- * Fork (desktop): the folded usage card, as a button in the corner column under the
+ * Fork (desktop): the usage card's toggle, as a button in the corner column under the
  * record button: the 5-hour session over the week as two tiny bars in the card's
- * colours, the numbers on hover; a click unfolds the card.
+ * colours, the numbers on hover; a click folds or unfolds the card.
  */
 export function UsageMiniButton({
   limits: providerLimits,
@@ -382,18 +382,20 @@ export function UsageMiniButton({
   const now = useNow(USAGE_BAR_TICK_MS);
   const folded = useFolded();
   const { limits } = useShownLimits(providerLimits);
-  if (!folded) return null;
   const used = (v: UsageBarView) => (v.remaining === null ? null : 1 - v.remaining);
   const pct = (u: number | null) => (u === null ? '--' : `${Math.round(u * 100)}%`);
   const session = used(usageBarView(limits?.fiveHour, now));
   const weekly = used(usageBarView(limits?.sevenDay, now));
   const title = isKoreanMode()
-    ? `${providerName} 사용량 · 세션 ${pct(session)} · 주간 ${pct(weekly)} (누르면 펼쳐요)`
-    : `${providerName} usage · session ${pct(session)} · week ${pct(weekly)} (click to expand)`;
+    ? `${providerName} 사용량 · 세션 ${pct(session)} · 주간 ${pct(weekly)} (누르면 ${folded ? '펼쳐요' : '접어요'})`
+    : `${providerName} usage · session ${pct(session)} · week ${pct(weekly)} (click to ${folded ? 'expand' : 'fold'})`;
   return (
     <Button
       size="icon"
-      onClick={() => setFolded(false)}
+      variant={folded ? 'default' : 'active'}
+      onClick={() => setFolded(!folded)}
+      aria-pressed={!folded}
+      aria-expanded={!folded}
       className="ctl-btn mt-4"
       title={title}
       aria-label={title}
