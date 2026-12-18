@@ -304,20 +304,23 @@ export function BuildingMinimap({
 }
 
 /**
- * Fork (desktop): the folded building, as a button in the corner column under the usage
+ * Fork (desktop): the building's toggle, as a button in the corner column under the usage
  * button: a tiny tower (roof garden over storeys); the floors shown on hover; a click
- * unfolds the minimap.
+ * folds or unfolds the minimap. It stays while the minimap is open, pressed.
  */
 export function BuildingMiniButton({ officeState }: { officeState: OfficeState }) {
   const folded = useDesktopFolded();
   const name = useBuildingName();
-  if (!folded || !officeState.getLayout().floors?.length) return null;
+  if (!officeState.getLayout().floors?.length) return null;
   const shown = readPicked();
-  const title = `${name} · ${shown.length ? shown.join('+') : '전체'} (누르면 펼쳐요)`;
+  const title = `${name} · ${shown.length ? shown.join('+') : '전체'} (누르면 ${folded ? '펼쳐요' : '접어요'})`;
   return (
     <Button
       size="icon"
-      onClick={() => setDesktopFolded(false)}
+      variant={folded ? 'default' : 'active'}
+      onClick={() => setDesktopFolded(!folded)}
+      aria-pressed={!folded}
+      aria-expanded={!folded}
       className="ctl-btn mt-4"
       title={title}
       aria-label={title}
