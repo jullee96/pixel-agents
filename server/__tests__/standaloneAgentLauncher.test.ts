@@ -8,6 +8,7 @@ import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
+import { codexProvider } from '../src/providers/hook/codex/codex.js';
 import type { IPty, PtyModule, PtySpawnOptions } from '../src/terminal/ptyModule.js';
 import { PtySessionManager } from '../src/terminal/ptySessionManager.js';
 import { launchStandaloneAgent } from '../src/terminal/standaloneAgentLauncher.js';
@@ -248,6 +249,15 @@ describe('launchStandaloneAgent', () => {
     launch(harness, { bypassPermissions: true });
 
     expect(harness.spawnArgs[0].args).toContain('--dangerously-skip-permissions');
+  });
+
+  it('passes the chosen model to Codex before the initial role prompt', () => {
+    const harness = workingPtyManager();
+    launchStandaloneAgent(
+      { store, runtime, ptyManager: harness.manager, provider: codexProvider },
+      { model: 'example-1', prompt: 'hello' },
+    );
+    expect(harness.spawnArgs[0].args).toEqual(['--model', 'example-1', 'hello']);
   });
 
   it('starts Claude on the picked model, the first message still last', () => {

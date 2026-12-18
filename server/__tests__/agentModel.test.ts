@@ -4,7 +4,7 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { lastModel } from '../src/agentModel.js';
+import { codexModels, lastModel } from '../src/agentModel.js';
 
 const write = (lines: unknown[]) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-model-')), 's.jsonl');
@@ -30,4 +30,20 @@ describe('agent model (menu)', () => {
     expect(lastModel(write([{ type: 'user' }]))).toBe('');
     expect(lastModel('/nope/none.jsonl')).toBe('');
   });
+});
+
+it('offers only listed Codex models and handles missing caches', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-catalog-'));
+  expect(codexModels(home)).toEqual([]);
+  fs.writeFileSync(
+    path.join(home, 'models_cache.json'),
+    JSON.stringify({
+      models: [
+        { slug: 'example-1.2', visibility: 'list' },
+        { slug: 'hidden', visibility: 'hide' },
+        { slug: '--flag', visibility: 'list' },
+      ],
+    }),
+  );
+  expect(codexModels(home)).toEqual(['example-1.2']);
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SeatOwner } from '../src/office/seatLaunch.js';
-import { seatAgent, teammateRequest } from '../src/office/seatLaunch.js';
+import { seatAgent, seatLabel, teammateRequest } from '../src/office/seatLaunch.js';
 
 // Made-up owners: the real ones are each office's own (site/site.json).
 const lead: SeatOwner = {
@@ -50,4 +50,38 @@ describe('seatAgent', () => {
       teammateRequest('Backend room', backend, 'Opus', '{room}: start {title} on {model}'),
     ).toBe('Backend room: start Backend lead on Opus');
   });
+});
+
+it('shows seat titles for paired sessions and teammates while keeping explicit roles', () => {
+  const owners = {
+    a: { ...lead, title: 'Alex · Service lead' },
+    b: { ...backend, title: 'Alex · Backend lead' },
+    c: { ...qa, title: 'Sam · QA lead' },
+  };
+  const sessions = new Map([[1, ['other', lead.sessionId]]]);
+  expect(seatLabel({ id: 1, nickname: 'Pat' }, sessions, owners)).toBe('Pat · Service lead');
+  expect(seatLabel({ id: 2, agentName: 'backend-fix' }, sessions, owners)).toBe(
+    'Alex · Backend lead',
+  );
+  expect(seatLabel({ id: 3, agentName: 'qa' }, sessions, owners)).toBe('Sam · QA lead');
+  expect(seatLabel({ id: 1, nickname: 'Pat', role: 'Director' }, sessions, owners)).toBe(
+    'Pat · Director',
+  );
+  expect(seatLabel({ id: 4, nickname: 'Alex' }, sessions, owners)).toBe('Alex');
+});
+
+it('matches independent seats by title even after a rename, ignoring old teammates', () => {
+  const owner: SeatOwner = {
+    kind: 'independent',
+    name: 'backend',
+    title: 'Alex · Backend lead',
+    directoryPath: '/tmp/app',
+  };
+  expect(
+    seatAgent(owner, [
+      { id: 1, agentName: 'backend' },
+      { id: 2, nickname: 'Alex', role: 'QA lead' },
+      { id: 3, nickname: 'Pat', role: 'Backend lead' },
+    ]),
+  ).toBe(3);
 });

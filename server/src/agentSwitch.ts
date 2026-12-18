@@ -162,6 +162,7 @@ export interface SwitchDeps {
 
 /** A session to go on from on another CLI, and what its agent wore. */
 interface Source {
+  model?: string;
   sessionId: string;
   transcript: string;
   provider: HookProvider;
@@ -211,6 +212,7 @@ function startOn(
     { store, runtime, ptyManager, provider: to },
     {
       directoryPath: src.cwd,
+      model: src.model,
       bypassPermissions: deps.bypassPermissions,
       palette: src.palette,
       seatId: deps.seatId,
@@ -296,6 +298,7 @@ export function resumeOnProvider(
   from: HookProvider,
   to: HookProvider,
   nickname: string,
+  model?: string,
 ): number | null {
   if (from.id === to.id || !deps.ptyManager.isAvailable() || !to.buildLaunchCommand) return null;
   const running = new Set([...deps.store.values()].flatMap(sessionsOf));
@@ -309,6 +312,7 @@ export function resumeOnProvider(
       provider: from,
       cwd: resume.directoryPath,
       palette: resume.palette,
+      model,
       role: roleOf(session),
       nickname: nickname || nicknameOf(session, from),
     },

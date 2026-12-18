@@ -11,6 +11,7 @@
  *  the team lead starts. */
 export type SeatOwner =
   | { kind: 'session'; name: string; title: string; sessionId: string; directoryPath: string }
+  | { kind: 'independent'; name: string; title: string; directoryPath: string }
   | { kind: 'teammate'; name: string; title: string };
 
 export interface SiteProfile {

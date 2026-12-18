@@ -1310,6 +1310,8 @@ components:
             Character the agent wears, as an index into the character profiles
             (picked from the roster). Absent, the Directory's default characters
             apply, else the server picks one at random.
+        nickname:
+          type: string
         role:
           type: string
           description: >-
@@ -1318,8 +1320,7 @@ components:
         model:
           type: string
           description: >-
-            Fork: Claude Code's model alias to start on (fable, opus, sonnet,
-            haiku). Absent, the CLI's default. Codex ignores it.
+            Claude alias or visible Codex model. Omit for the CLI default.
 
     LaunchProviderId:
       type: string
@@ -2255,6 +2256,10 @@ components:
       properties:
         type:
           const: agentModel
+        codexModels:
+          type: array
+          items:
+            type: string
         agentId:
           type: integer
         model:
@@ -2624,6 +2629,8 @@ components:
       properties:
         type:
           const: resumeConversation
+        model:
+          type: string
         sessionId:
           type: string
         directoryPath:

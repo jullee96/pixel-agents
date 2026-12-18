@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { modelCounts, modelKind, modelLabel } from '../components/modelNames.js';
 import type { OfficeState } from '../office/engine/officeState.js';
+import { seatLabel } from '../office/seatLaunch.js';
 import type { Character } from '../office/types.js';
 import { transport } from '../transport/index.js';
 
@@ -38,19 +39,21 @@ type OnMenu = ((id: number, x: number, y: number) => void) | undefined;
 
 function Row({
   ch,
+  sessions,
   depth,
   model,
   onOpen,
   onMenu,
 }: {
   ch: Character;
+  sessions: OfficeState['agentSessions'];
   depth: 0 | 1;
   model?: string;
   onOpen: (id: number) => void;
   onMenu: OnMenu;
 }) {
   const status = statusOf(ch);
-  const label = [ch.nickname, ch.role].filter(Boolean).join(' · ');
+  const label = seatLabel(ch, sessions);
   return (
     <button
       type="button"
@@ -153,6 +156,7 @@ export function TeamPanel({
             </p>
           )}
           <Row
+            sessions={officeState.agentSessions}
             ch={lead}
             depth={0}
             model={models[lead.id]}
@@ -163,6 +167,7 @@ export function TeamPanel({
             .filter((ch) => ch.leadAgentId === lead.id)
             .map((ch) => (
               <Row
+                sessions={officeState.agentSessions}
                 key={ch.id}
                 ch={ch}
                 depth={1}
@@ -178,6 +183,7 @@ export function TeamPanel({
       )}
       {solo.map((ch) => (
         <Row
+          sessions={officeState.agentSessions}
           key={ch.id}
           ch={ch}
           depth={0}

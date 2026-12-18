@@ -62,7 +62,7 @@ export interface LaunchStandaloneAgentOptions {
   /** Fork: the Claude account to run on (claudeAccounts); the one picked in the office
    *  when absent. Other CLIs ignore it. */
   account?: string;
-  /** Fork: Claude Code's model alias to start on (`--model`). Other CLIs ignore it. */
+  /** Fork: Validated model for the selected CLI. */
   model?: string;
   cols?: number;
   rows?: number;
@@ -96,7 +96,9 @@ export function launchStandaloneAgent(
     return null;
   }
   // Flags first: the prompt, when there is one, is the last argument.
-  if (options.model && provider.id === 'claude') launch.args.unshift('--model', options.model);
+  if (options.model && (provider.id === 'claude' || provider.id === 'codex')) {
+    launch.args.splice(launch.args[0] === 'resume' ? 1 : 0, 0, '--model', options.model);
+  }
 
   const dirs = provider.getSessionDirs?.(cwd) ?? [];
   // A CLI that names its own sessions (Codex) has no session dir to predict:

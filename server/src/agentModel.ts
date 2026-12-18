@@ -5,6 +5,33 @@
  */
 
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+export function codexModels(
+  home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
+): string[] {
+  try {
+    const cache = JSON.parse(fs.readFileSync(path.join(home, 'models_cache.json'), 'utf8'));
+    return cache.models
+      .filter(
+        (m: { visibility?: string; slug?: string }) =>
+          m?.visibility === 'list' &&
+          typeof m.slug === 'string' &&
+          /^[a-z0-9][a-z0-9._-]*$/i.test(m.slug),
+      )
+      .map((m: { slug: string }) => m.slug);
+  } catch {
+    return [];
+  }
+}
+
+export function launchModel(provider: string, model: unknown): string | undefined {
+  if (typeof model !== 'string' || !model) return undefined;
+  const valid =
+    provider === 'codex' ? codexModels().includes(model) : Object.hasOwn(MODEL_NAMES, model);
+  return valid ? model : undefined;
+}
 
 const TAIL_BYTES = 512 * 1024;
 

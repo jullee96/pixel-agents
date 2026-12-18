@@ -7,7 +7,14 @@ import { CharacterMugShot } from '../../components/CharacterMugShot.js';
 import { transport } from '../../transport/index.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { SeatOwner } from '../seatLaunch.js';
-import { SEAT_MODELS, SEAT_OWNERS, seatAgent, TEAM_LEAD, teammateRequest } from '../seatLaunch.js';
+import {
+  SEAT_MODELS,
+  SEAT_OWNERS,
+  seatAgent,
+  seatTitle,
+  TEAM_LEAD,
+  teammateRequest,
+} from '../seatLaunch.js';
 
 /** How long a resumed session gets to show up in the office, and how long its terminal
  *  then gets to settle before /model is typed into it. */
@@ -42,6 +49,16 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
   const [palette, setPalette] = useState<number | undefined>(undefined);
   const [cli, setCli] = useState('claude');
   const cast = useCast();
+  const [codexModels, setCodexModels] = useState<string[]>([]);
+  const [codexModel, setCodexModel] = useState('');
+  useEffect(() => {
+    if (cli !== 'codex') return;
+    const off = transport.onMessage((msg) => {
+      if (msg.type === 'agentModel' && msg.agentId === 0) setCodexModels(msg.codexModels ?? []);
+    });
+    transport.send({ type: 'requestAgentModel', agentId: 0 });
+    return off;
+  }, [cli]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -59,12 +76,19 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
   const leadAway = owner.kind === 'teammate' && leadId === undefined;
   const modelName = SEAT_MODELS.find(([k]) => k === model)?.[1] ?? model;
   // A session's name is picked below, so its title is the seat alone ("두부 · 파트장" -> "파트장").
-  const heading =
-    owner.kind === 'session'
-      ? owner.title.split(' · ').slice(1).join(' · ') || owner.title
-      : owner.title;
+  const heading = owner.kind === 'teammate' ? owner.title : seatTitle(owner);
   const launch = () => {
-    if (owner.kind === 'session') {
+    if (owner.kind === 'independent') {
+      transport.send({
+        type: 'launchAgent',
+        directoryPath: owner.directoryPath,
+        providerId: cli === 'codex' ? 'codex' : 'claude',
+        nickname: name.trim() || owner.title.split(' · ')[0],
+        role: heading,
+        palette,
+        model: cli === 'codex' ? codexModel || undefined : model,
+      });
+    } else if (owner.kind === 'session') {
       transport.send({
         type: 'resumeConversation',
         sessionId: owner.sessionId,
@@ -72,6 +96,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
         nickname: name.trim(),
         palette,
         providerId: cli,
+        model: cli === 'codex' ? codexModel || undefined : undefined,
       });
       // Codex runs its own models; /model is Claude Code's.
       if (cli === 'claude') setModelWhenIn(officeState, owner, model);
@@ -107,7 +132,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
         </p>
       ) : (
         <>
-          {owner.kind === 'session' && (
+          {owner.kind !== 'teammate' && (
             <>
               <input
                 className="seat-launcher-name"
@@ -152,6 +177,21 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
               </div>
             </>
           )}
+          {cli === 'codex' && (
+            <select
+              className="seat-launcher-name"
+              aria-label="Codex 모델"
+              value={codexModel}
+              onChange={(e) => setCodexModel(e.target.value)}
+            >
+              <option value="">Codex 기본 모델</option>
+              {codexModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
           {cli === 'claude' && (
             <div className="seat-launcher-models" role="radiogroup" aria-label="모델">
               {SEAT_MODELS.map(([k, name]) => (
@@ -169,11 +209,13 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
             </div>
           )}
           <p className="seat-launcher-note">
-            {owner.kind !== 'session'
-              ? `${TEAM_LEAD?.name ?? '팀장'}에게 이 모델로 띄워 달라고 보내요.`
-              : cli === 'codex'
-                ? '마지막 대화를 인수인계로 넘겨 Codex로 띄워요(전에 쓰던 Codex 대화가 있으면 이어서).'
-                : '마지막 대화를 이어서 띄우고 이 모델로 바꿔요. 캐릭터를 안 고르면 전과 같아요.'}
+            {owner.kind === 'independent'
+              ? '팀장 없이 독립 실행해요. 새 대화로 시작해요.'
+              : owner.kind === 'teammate'
+                ? `${TEAM_LEAD?.name ?? '팀장'}에게 이 모델로 띄워 달라고 보내요.`
+                : cli === 'codex'
+                  ? '마지막 대화를 인수인계로 넘겨 Codex로 띄워요(전에 쓰던 Codex 대화가 있으면 이어서).'
+                  : '마지막 대화를 이어서 띄우고 이 모델로 바꿔요. 캐릭터를 안 고르면 전과 같아요.'}
           </p>
           <button type="button" className="seat-launcher-go" onClick={launch}>
             띄우기

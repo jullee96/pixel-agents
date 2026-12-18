@@ -14,7 +14,7 @@ import * as path from 'path';
 
 import type { HookProvider } from '../../core/src/provider.js';
 import { isPersistedSpawnChild, restoredAgentInit } from './agentPersistence.js';
-import { roleOf, saveRole } from './agentRoles.js';
+import { nicknameOf, roleOf, saveNickname, saveRole } from './agentRoles.js';
 import { createAgentState } from './agentState.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { pausedSpawnFate } from './backgroundSpawns.js';
@@ -526,10 +526,13 @@ export class AgentRuntime {
           this.knownJsonlFiles.add(file);
           this.unregisterAgent(owner.sessionId);
           // Fork: a role given at launch was saved under the placeholder session id.
+          const nickname = nicknameOf(owner, null);
+          if (nickname) saveNickname(owner, '');
           const role = roleOf(owner);
           if (role) saveRole(owner, '');
           owner.sessionId = session.sessionId;
           if (role) saveRole(owner, role);
+          if (nickname) saveNickname(owner, nickname);
           owner.jsonlFile = file;
           owner.fileOffset = 0;
           owner.lineBuffer = '';

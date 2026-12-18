@@ -676,6 +676,7 @@ export type ClaudeLoginState = 'waiting' | 'done' | 'failed';
 
 export interface AgentModel {
   type: 'agentModel';
+  codexModels?: string[];
   agentId: number;
   model: string;
 }
@@ -765,6 +766,7 @@ export interface LaunchAgent {
   directoryPath?: string;
   providerId?: LaunchProviderId;
   palette?: number;
+  nickname?: string;
   role?: string;
   model?: string;
 }
@@ -943,6 +945,7 @@ export interface SearchConversations {
 
 export interface ResumeConversation {
   type: 'resumeConversation';
+  model?: string;
   sessionId: string;
   directoryPath: string;
   palette?: number;

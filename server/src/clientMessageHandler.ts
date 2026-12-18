@@ -8,7 +8,7 @@ import { resendAgentActivity } from './agentActivityResend.js';
 import { buildAgentDiagnostics } from './agentDiagnostics.js';
 import { agentCwd, listFiles } from './agentFiles.js';
 import { savePickedLook } from './agentLooks.js';
-import { lastModel, MODEL_NAMES } from './agentModel.js';
+import { codexModels, lastModel, launchModel, MODEL_NAMES } from './agentModel.js';
 import {
   agentNicknameMessages,
   agentRoleMessages,
@@ -358,26 +358,35 @@ export function handleClientMessage(
       // Fork: the role and model picked in the drawer. The role is told to the agent as its
       // first message, as the menu's role does; an unknown model alias is dropped.
       const role = typeof msg.role === 'string' ? msg.role.trim().slice(0, 60) : '';
-      const model = typeof msg.model === 'string' && MODEL_NAMES[msg.model] ? msg.model : undefined;
+      const provider = launchProviderById(msg.providerId);
+      const model = launchModel(provider.id, msg.model);
+      const nickname = typeof msg.nickname === 'string' ? msg.nickname.trim().slice(0, 30) : '';
       const launched = launchStandaloneAgent(
         {
           store,
           runtime,
           ptyManager: ctx.ptyManager,
-          provider: launchProviderById(msg.providerId),
+          provider,
         },
         {
           directoryPath: msg.directoryPath as string | undefined,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
           palette: picked,
           model,
-          prompt: role ? roleNotice(role) : undefined,
+          prompt: role
+            ? (nickname ? '너의 이름은 ' + JSON.stringify(nickname) + '이야. ' : '') +
+              roleNotice(role)
+            : undefined,
         },
       );
       // A roster pick moves to the front of every office's roster, once an
       // agent wears it: a launch that failed (no PTY, no command) records nothing.
       if (launched === null) break;
       const launchedAgent = store.get(launched);
+      if (nickname && launchedAgent) {
+        saveNickname(launchedAgent, nickname);
+        store.broadcast({ type: 'agentNickname', id: launched, nickname });
+      }
       if (role && launchedAgent) {
         store.broadcast({ type: 'agentRole', id: launched, role: saveRole(launchedAgent, role) });
       }
@@ -441,6 +450,7 @@ export function handleClientMessage(
           conversationProvider,
           to,
           nickname,
+          launchModel(to.id, msg.model),
         );
       } else {
         // Saved first: the office hears an agent's nickname when it comes in.
@@ -606,7 +616,12 @@ export function handleClientMessage(
       // Fork: the agent menu shows the model of its last reply.
       const agentId = msg.agentId as number;
       const transcript = store.get(agentId)?.jsonlFile;
-      send({ type: 'agentModel', agentId, model: transcript ? lastModel(transcript) : '' });
+      send({
+        type: 'agentModel',
+        agentId,
+        model: transcript ? lastModel(transcript) : '',
+        ...(agentId === 0 ? { codexModels: codexModels() } : {}),
+      });
       break;
     }
 

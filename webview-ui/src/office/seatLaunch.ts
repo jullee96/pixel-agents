@@ -29,6 +29,7 @@ interface SeatCandidate {
   isSubagent?: boolean;
   nickname?: string;
   agentName?: string;
+  role?: string;
 }
 
 /** The office's agent that is this seat's owner, if it is in: a session by its id (or one
@@ -41,6 +42,7 @@ export function seatAgent(
 ): number | undefined {
   for (const c of characters) {
     if (c.isSubagent) continue;
+    if (owner.kind === 'independent' && c.role === seatTitle(owner)) return c.id;
     if (
       owner.kind === 'session' &&
       (sessions?.get(c.id)?.includes(owner.sessionId) || c.nickname === owner.name)
@@ -57,6 +59,10 @@ export function seatAgent(
   return undefined;
 }
 
+export function seatTitle(owner: SeatOwner): string {
+  return owner.title.split(' · ').slice(1).join(' · ') || owner.title;
+}
+
 const DEFAULT_REQUEST =
   '사무실 {room} 태그에서 요청: {title}을(를) {model}로 띄워 줘. 이미 떠 있으면 그대로 둬.';
 
@@ -71,4 +77,16 @@ export function teammateRequest(
     .replace('{room}', room)
     .replace('{title}', owner.title)
     .replace('{model}', modelLabel);
+}
+
+/** Use the room's display title without changing the agent's instructions. */
+export function seatLabel(
+  ch: SeatCandidate,
+  sessions: ReadonlyMap<number, readonly string[]>,
+  owners = SEAT_OWNERS,
+): string {
+  const owner = Object.values(owners).find((o) => seatAgent(o, [ch], sessions) === ch.id);
+  const [name, ...parts] = owner?.title.split(' · ') ?? [];
+  const title = parts.join(' · ');
+  return [ch.nickname || (title && name), ch.role || title].filter(Boolean).join(' · ');
 }
