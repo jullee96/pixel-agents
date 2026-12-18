@@ -94,8 +94,8 @@ export const KO: Record<string, string> = {
   'Available again': '다시 사용 가능',
   'Account name': '계정 이름',
   'Right-click: rename': '우클릭: 이름 바꾸기',
-  'Click: start new agents on this account (a session stays on the account it began on) · Right-click: rename':
-    '클릭: 새 에이전트를 이 계정으로 시작 (이미 시작한 세션은 그 계정에 남아요) · 우클릭: 이름 바꾸기',
+  'Click: run every agent on this account (one that began on another goes on in a new session, with a handoff) · Right-click: rename':
+    '클릭: 모든 에이전트를 이 계정으로 (다른 계정에서 시작한 세션은 인계 문서와 함께 새 세션으로 이어 가요) · 우클릭: 이름 바꾸기',
   '+ Account': '+ 계정',
   'Add a Claude account: log it in from the page shown here':
     'Claude 계정 추가: 여기 뜨는 로그인 페이지에서 로그인합니다',

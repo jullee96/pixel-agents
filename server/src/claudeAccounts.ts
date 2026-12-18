@@ -183,6 +183,11 @@ export function accountEnv(id: string): Record<string, string> {
   return { CLAUDE_CONFIG_DIR: configDir(resolved) };
 }
 
+/** An account's name as the office shows it (its id when unknown). */
+export function accountName(id: string): string {
+  return listAccounts().find((a) => a.id === id)?.name ?? id;
+}
+
 /** Who an account is logged in as: its .claude.json's oauthAccount (the default's is
  *  ~/.claude.json), {} when nobody. */
 function oauthAccountOf(id: string): Record<string, unknown> {

@@ -3,7 +3,9 @@
  * character, role and nickname. A conversation can't move between CLIs, so the other one
  * starts with a handoff of the recent conversation (~/.pixel-agents/handoffs/) as its first
  * message, and switching back resumes the session it left there. The sessions are paired in
- * ~/.pixel-agents/agent-switches.json, under each one's id.
+ * ~/.pixel-agents/agent-switches.json, under each one's id. A Claude agent moved to another
+ * account goes the same way when its session began on another login (Claude Code won't
+ * resume it there): paired under "claude@<account>".
  */
 
 import * as fs from 'fs';
@@ -17,7 +19,7 @@ import { nicknameOf, roleOf, saveNickname, saveRole } from './agentRoles.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { readChat } from './chatTranscript.js';
-import { accountOfPid, accountOfSession } from './claudeAccounts.js';
+import { accountName, accountOfPid, accountOfSession } from './claudeAccounts.js';
 import { PIXEL_AGENTS_DIR } from './constants.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
 import { launchProviderById } from './providers/index.js';
@@ -88,6 +90,19 @@ export function handoffMarkdown(
     lines.push('', `### ${who}${m.timestamp ? ` (${m.timestamp})` : ''}`, '', m.text.trim(), '');
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** Write the agent's recent conversation for the next session to read; its path. */
+function writeHandoff(agent: AgentState, from: string, cwd: string): string {
+  const file = path.join(
+    pixelDir(),
+    'handoffs',
+    `${new Date().toISOString().replace(/[:.]/g, '-')}-${agent.sessionId.slice(0, 8)}.md`,
+  );
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const messages = agent.jsonlFile ? readChat(agent.jsonlFile).messages : [];
+  fs.writeFileSync(file, handoffMarkdown(messages, from, cwd, agent.jsonlFile));
+  return file;
 }
 
 function handoffPrompt(o: {
@@ -170,14 +185,7 @@ export function switchAgentProvider(
   if (agent.jsonlFile) pair[from.id] = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
   const back = pair[to.id] && fs.existsSync(pair[to.id].transcript) ? pair[to.id] : undefined;
 
-  const file = path.join(
-    pixelDir(),
-    'handoffs',
-    `${new Date().toISOString().replace(/[:.]/g, '-')}-${agent.sessionId.slice(0, 8)}.md`,
-  );
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const messages = agent.jsonlFile ? readChat(agent.jsonlFile).messages : [];
-  fs.writeFileSync(file, handoffMarkdown(messages, from.displayName, cwd, agent.jsonlFile));
+  const file = writeHandoff(agent, from.displayName, cwd);
   const readClaudeMd =
     to.id === 'codex' &&
     fs.existsSync(path.join(cwd, 'CLAUDE.md')) &&
@@ -222,11 +230,30 @@ export function switchAgentProvider(
   return id;
 }
 
+/** Where a Claude session moving to account `to` goes on: itself when it began on `to`
+ *  (or its owner is unknown), else the session it left on `to` before, else a new one
+ *  (undefined) that a handoff starts. */
+export function accountMove(
+  pair: Pair,
+  owner: string | undefined,
+  to: string,
+): { handoff: boolean; back?: SessionRef } {
+  if (owner === undefined || owner === to) return { handoff: false };
+  const back = pair[accountKey(to)];
+  return { handoff: true, back: back && fs.existsSync(back.transcript) ? back : undefined };
+}
+
+/** A Claude session's slot in its pair, per account. */
+export const accountKey = (account: string) => `claude@${account}`;
+
 /**
- * Fork: move a Claude agent to another account (claudeAccounts): close its terminal and
- * resume the same session on that account, in the same folder, seat and character (its
- * role and nickname follow the session). The new agent's id, or null when it can't move
- * (no terminal of its own, a Teammate, not Claude, already there, its folder unknown).
+ * Fork: move a Claude agent to another account (claudeAccounts), in the same folder, seat
+ * and character (its role and nickname follow). A session that began on that account is
+ * resumed there. One that began on another login can't be (Claude Code refuses to resume
+ * it), so it moves as on a CLI switch: the session it left on that account before, else a
+ * new one, takes over with a handoff of the recent conversation as its first message. The
+ * new agent's id, or null when it can't move (no terminal of its own, a Teammate, not
+ * Claude, already there, its folder or transcript unknown).
  */
 export function switchAgentAccount(
   deps: SwitchDeps,
@@ -244,18 +271,29 @@ export function switchAgentAccount(
     console.error(`[Pixel Agents] Account: Agent ${agentId} - its session can't be resumed`);
     return null;
   }
-  // Claude Code won't resume a session under another login than the one it began on.
-  const owner = accountOfSession(agent.jsonlFile);
-  if (owner && owner !== accountId) {
-    console.log(
-      `[Pixel Agents] Account: Agent ${agentId} - its session belongs to account ${owner}; it stays there`,
-    );
-    return null;
-  }
   const role = roleOf(agent);
   const nickname = nicknameOf(agent, claude);
+  const owner = accountOfSession(agent.jsonlFile);
+  const pair = pairOf(agent.sessionId);
+  const { handoff, back } = accountMove(pair, owner, accountId);
+  let prompt: string | undefined;
+  if (handoff && owner !== undefined) {
+    pair[accountKey(owner)] = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
+    const from = `${accountName(owner)} 계정`;
+    prompt = handoffPrompt({
+      file: writeHandoff(agent, from, cwd),
+      from,
+      back: !!back,
+      role,
+      nickname,
+      readClaudeMd: false,
+    });
+  }
+  // Closed first, so the seat is free for the next one.
   ptyManager.dispose(agentId);
   runtime.closeAgent(agentId);
+  const self = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
+  const resume = handoff ? back : self;
   const id = launchStandaloneAgent(
     { store, runtime, ptyManager, provider: claude },
     {
@@ -263,13 +301,32 @@ export function switchAgentAccount(
       bypassPermissions: deps.bypassPermissions,
       palette: agent.palette,
       account: accountId,
-      resume: { sessionId: agent.sessionId, transcript: agent.jsonlFile, seatId: deps.seatId },
+      seatId: deps.seatId,
+      resume: resume && { ...resume, seatId: deps.seatId },
+      prompt,
     },
   );
   if (id === null) return null;
-  console.log(`[Pixel Agents] Account: Agent ${agentId} -> Agent ${id} on account ${accountId}`);
+  console.log(
+    `[Pixel Agents] Account: Agent ${agentId} -> Agent ${id} on account ${accountId}` +
+      (handoff
+        ? back
+          ? ' (back to its session there, with a handoff)'
+          : ' (new session, with a handoff)'
+        : ''),
+  );
   if (role) store.broadcast({ type: 'agentRole', id, role });
   if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
+  if (handoff) {
+    whenSessionKnown(store, id, (next) => {
+      if (role) saveRole(next, role);
+      if (nickname) saveNickname(next, nickname);
+      savePair({
+        ...pair,
+        [accountKey(accountId)]: { sessionId: next.sessionId, transcript: next.jsonlFile },
+      });
+    });
+  }
   return id;
 }
 

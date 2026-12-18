@@ -4,7 +4,14 @@ import * as path from 'node:path';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { agentBusy, handoffMarkdown, pairOf, savePair } from '../src/agentSwitch.js';
+import {
+  accountKey,
+  accountMove,
+  agentBusy,
+  handoffMarkdown,
+  pairOf,
+  savePair,
+} from '../src/agentSwitch.js';
 import type { AgentState } from '../src/types.js';
 
 describe('agent CLI switch', () => {
@@ -56,5 +63,30 @@ describe('agentBusy (account chip moves agents at rest only)', () => {
     expect(agentBusy([], 1, at({ permissionSent: true }))).toBe(true);
     expect(agentBusy([[2, at({ leadAgentId: 1, turnActive: true })]], 1, lead)).toBe(true);
     expect(agentBusy([[2, at({ leadAgentId: 9, turnActive: true })]], 1, lead)).toBe(false);
+  });
+});
+
+describe('accountMove (a Claude agent moved to another account)', () => {
+  it('resumes a session that began on the target account, or whose owner is unknown', () => {
+    expect(accountMove({}, 'own', 'own')).toEqual({ handoff: false });
+    expect(accountMove({}, undefined, 'own')).toEqual({ handoff: false });
+  });
+
+  it('hands one that began on another login to a new session there', () => {
+    expect(accountMove({}, 'default', 'own')).toEqual({ handoff: true, back: undefined });
+  });
+
+  it('goes back to the session it left on the target account, while its transcript is there', () => {
+    const transcript = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-move-')), 'b.jsonl');
+    const left = { sessionId: 'b', transcript };
+    expect(accountMove({ [accountKey('own')]: left }, 'default', 'own')).toEqual({
+      handoff: true,
+      back: undefined,
+    });
+    fs.writeFileSync(transcript, '');
+    expect(accountMove({ [accountKey('own')]: left }, 'default', 'own')).toEqual({
+      handoff: true,
+      back: left,
+    });
   });
 });
