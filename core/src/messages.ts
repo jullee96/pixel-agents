@@ -1028,10 +1028,8 @@ export interface RequestAgentModel {
 export interface SetAgentModel {
   type: 'setAgentModel';
   agentId: number;
-  model: ModelAlias;
+  model: string;
 }
-
-export type ModelAlias = 'fable' | 'opus' | 'sonnet' | 'haiku';
 
 export interface SaveOrg {
   type: 'saveOrg';

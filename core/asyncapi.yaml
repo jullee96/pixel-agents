@@ -2267,7 +2267,7 @@ components:
 
     SetAgentModel:
       description: >-
-        Run an agent on another model (fork feature: its menu): /model in its
+        Resume Codex on a selected model when idle, use /model in an agent's
         own Claude Code terminal, from its next reply on; for a Teammate, whose
         model its Lead picks when it starts it, a request to the Lead.
       type: object
@@ -2279,12 +2279,8 @@ components:
         agentId:
           type: integer
         model:
-          $ref: '#/components/schemas/ModelAlias'
-
-    ModelAlias:
-      description: Claude Code's alias for the latest model of a family.
-      type: string
-      enum: [fable, opus, sonnet, haiku]
+          type: string
+          description: Claude alias or visible Codex model ID.
 
     RequestClaudeAccounts:
       description: >-

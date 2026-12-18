@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { SeatOwner } from '../src/office/seatLaunch.js';
-import { seatAgent, seatLabel, teammateRequest } from '../src/office/seatLaunch.js';
+import {
+  seatAgent,
+  seatLabel,
+  seatOwners,
+  seatRoomFor,
+  teammateRequest,
+} from '../src/office/seatLaunch.js';
 
 // Made-up owners: the real ones are each office's own (site/site.json).
 const lead: SeatOwner = {
@@ -84,4 +90,28 @@ it('matches independent seats by title even after a rename, ignoring old teammat
       { id: 3, nickname: 'Pat', role: 'Backend lead' },
     ]),
   ).toBe(3);
+});
+
+it('adds wizard part seats with their team directory and keeps configured sessions', () => {
+  const owners = seatOwners(
+    {
+      company: 'Test',
+      level: 'division',
+      teams: [{ name: 'TF팀', parts: ['기존 파트', '네트워크 파트'] }],
+    },
+    { 'TF팀 팀장석': lead, '기존 파트': me },
+  );
+  expect(owners['기존 파트']).toBe(me);
+  expect(owners['네트워크 파트']).toEqual({
+    kind: 'independent',
+    name: '',
+    title: '네트워크 파트장',
+    directoryPath: lead.directoryPath,
+  });
+  expect(seatRoomFor({ id: 2, nickname: 'me', role: '네트워크 파트장' }, new Map(), owners)).toBe(
+    '네트워크 파트',
+  );
+  expect(
+    seatRoomFor({ id: 3, nickname: 'renamed' }, new Map([[3, [lead.sessionId]]]), owners),
+  ).toBe('TF팀 팀장석');
 });

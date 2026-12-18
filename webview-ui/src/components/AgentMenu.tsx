@@ -69,15 +69,20 @@ export function AgentMenu({
   const canMoveAccount = switchFrom === 'claude' && (accounts?.accounts.length ?? 0) > 1;
   // Fork: the model of its last reply (asked on opening); a Claude agent's own terminal
   // takes another, a Teammate's Lead is asked (it picks its teammates' models).
+  const codex = switchFrom === 'codex' && !isTeammate;
+  const [codexModels, setCodexModels] = useState<string[] | null>(null);
   const [model, setModel] = useState<string | null>(null);
   useEffect(() => {
     const off = transport.onMessage((msg) => {
-      if (msg.type === 'agentModel' && msg.agentId === agentId) setModel(msg.model);
+      if (msg.type === 'agentModel' && msg.agentId === agentId) {
+        setModel(msg.model);
+        if (codex) setCodexModels(msg.codexModels ?? []);
+      }
     });
     transport.send({ type: 'requestAgentModel', agentId });
     return off;
-  }, [agentId]);
-  const canSetModel = isTeammate || switchFrom === 'claude';
+  }, [agentId, codex]);
+  const canSetModel = codex || isTeammate || switchFrom === 'claude';
 
   useEffect(() => {
     const press = (e: PointerEvent) => {
@@ -247,7 +252,28 @@ export function AgentMenu({
         </div>
       )}
 
-      {panel === 'model' && (
+      {panel === 'model' && codex && (
+        <div className="agent-menu-form codex-model-menu">
+          <p>작업이 끝나면 선택한 모델로 같은 대화를 다시 열어요.</p>
+          {codexModels === null ? (
+            <p>모델을 불러오는 중이에요.</p>
+          ) : (
+            !codexModels.length && <p>Codex 모델 목록을 읽지 못했어요.</p>
+          )}
+          {codexModels?.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === model}
+              onClick={() => done({ type: 'setAgentModel', agentId, model: id })}
+            >
+              {id}
+              {id === model && ' ✓'}
+            </button>
+          ))}
+        </div>
+      )}
+      {panel === 'model' && !codex && (
         <div className="agent-menu-form">
           <p>
             {tr(

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import { DailyBoard } from '../../board/DailyBoard.js';
@@ -24,13 +24,14 @@ import {
   TOOL_OVERLAY_VERTICAL_OFFSET,
 } from '../../constants.js';
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
+import { orgState, subscribeOrg } from '../../org/orgStore.js';
 import { ContextBar } from '../ContextBar.js';
 import { contextLeft } from '../contextGauge.js';
 import { sittingOffsetPx } from '../engine/characters.js';
 import type { OfficeState } from '../engine/officeState.js';
 import { partAreaOf } from '../engine/partAreas.js';
 import { overlayProjection } from '../projection.js';
-import { SEAT_OWNERS, seatAgent } from '../seatLaunch.js';
+import { seatAgent, seatOwners, seatRoomFor, seatTitle } from '../seatLaunch.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
 import type { OfficeLayout, ToolActivity } from '../types.js';
@@ -176,6 +177,8 @@ export function ToolOverlay({
 }: ToolOverlayProps) {
   const [, setTick] = useState(0);
   /** Fork: the room tag whose launcher is open (its owner is away). */
+  const org = useSyncExternalStore(subscribeOrg, orgState);
+  const owners = seatOwners(org?.org);
   const [seatRoom, setSeatRoom] = useState<string | null>(null);
   useEffect(() => {
     let rafId = 0;
@@ -233,6 +236,11 @@ export function ToolOverlay({
     return a && b ? [{ key: `${link.from}-${link.to}-${i}`, a, b }] : [];
   });
 
+  const signs = roomSigns(officeState.getLayout());
+  const boards = partBoards(officeState.getLayout());
+  const placed = new Set(boards.map((b) => b.label));
+  const extraBoards = signs.filter((s) => owners[s.label] && !placed.has(s.label));
+
   return (
     <>
       {(teamLines.length > 0 || messageLines.length > 0) && (
@@ -271,29 +279,35 @@ export function ToolOverlay({
         </svg>
       )}
       {/* Fork: each part board opens that part's board of the day. */}
-      {partBoards(officeState.getLayout())
+      {[...boards, ...extraBoards]
         .filter((b) => officeState.onVisibleFloor(b.y))
         .map((b) => (
           <button
             key={`board-${b.label}`}
+            title={`${b.label} 오늘 요약`}
             type="button"
             className="board-open absolute -translate-x-1/2 pointer-events-auto"
             style={{
               left: project.toScreenX(b.x),
-              top: project.toScreenY(b.y),
+              top: project.toScreenY(b.y) + (placed.has(b.label) ? 0 : 17),
               borderColor: b.color,
             }}
             onClick={() =>
               dailyBoard.open({
                 label: b.label,
                 color: b.color,
-                members: [...officeState.characters.values()]
-                  .filter((c) => !c.isSubagent && partAreaOf(c) === b.label)
-                  .map((c) => ({
-                    agentId: c.id,
-                    name: c.agentName ?? c.directoryName ?? `Agent ${c.id}`,
-                    role: c.role,
-                  })),
+                members: [...officeState.characters.values()].flatMap((c) => {
+                  if (c.isSubagent) return [];
+                  const room = seatRoomFor(c, officeState.agentSessions, owners);
+                  if ((room ?? partAreaOf(c)) !== b.label) return [];
+                  return [
+                    {
+                      agentId: c.id,
+                      name: c.nickname || c.agentName || c.directoryName || `Agent ${c.id}`,
+                      role: c.role || (room ? seatTitle(owners[room]) : undefined),
+                    },
+                  ];
+                }),
               })
             }
           >
@@ -302,7 +316,7 @@ export function ToolOverlay({
         ))}
       {createPortal(<DailyBoard />, document.body)}
       {/* Fork: a sign per named room (its Area), on the wall above it or at its top edge. */}
-      {roomSigns(officeState.getLayout())
+      {signs
         .filter((sign) => officeState.onVisibleFloor(sign.y + TILE_SIZE))
         .map((sign) => {
           const style = {
@@ -316,7 +330,7 @@ export function ToolOverlay({
               {sign.label}
             </>
           );
-          const owner = SEAT_OWNERS[sign.label];
+          const owner = owners[sign.label];
           if (!owner) {
             return (
               <div

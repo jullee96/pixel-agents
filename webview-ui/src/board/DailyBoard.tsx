@@ -105,7 +105,7 @@ export const DailyBoard = memo(function DailyBoard() {
                 </div>
                 <div className="board-stat">
                   <span className="board-stat-n">
-                    {rows.filter((r) => r.tools > 0).length}/{rows.length}
+                    {rows.filter((r) => r.tools > 0 || r.tokens > 0).length}/{rows.length}
                   </span>
                   <span className="vsc-muted">{tr('members at work')}</span>
                 </div>

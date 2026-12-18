@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HookProvider } from '../../core/src/provider.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
+import { switchCodexModel } from '../src/agentSwitch.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import { codexProvider } from '../src/providers/hook/codex/codex.js';
@@ -249,6 +250,39 @@ describe('launchStandaloneAgent', () => {
     launch(harness, { bypassPermissions: true });
 
     expect(harness.spawnArgs[0].args).toContain('--dangerously-skip-permissions');
+  });
+
+  it('resumes the same Codex session with the last model picked after work ends', () => {
+    vi.useFakeTimers();
+    const harness = workingPtyManager();
+    const deps = {
+      store,
+      runtime,
+      ptyManager: harness.manager,
+      provider: codexProvider,
+      bypassPermissions: false,
+      seatId: 'desk',
+    };
+    const sessionId = 'sample-session';
+    const transcript = path.join(tempDir, 'sample.jsonl');
+    fs.writeFileSync(transcript, '');
+    launchStandaloneAgent(deps, {
+      directoryPath: tempDir,
+      resume: { sessionId, transcript },
+      palette: 2,
+    });
+    const agent = store.get(1)!;
+    agent.turnActive = true;
+    switchCodexModel(deps, 1, 'example-1');
+    switchCodexModel(deps, 1, 'example-2');
+    vi.advanceTimersByTime(3000);
+    expect(harness.spawnArgs).toHaveLength(1);
+    agent.turnActive = false;
+    vi.advanceTimersByTime(3000);
+    expect(harness.spawnArgs).toHaveLength(2);
+    expect(harness.spawnArgs[1].args).toEqual(['resume', '--model', 'example-2', sessionId]);
+    expect(store.get(2)?.palette).toBe(2);
+    expect(store.get(2)?.seatId).toBe('desk');
   });
 
   it('passes the chosen model to Codex before the initial role prompt', () => {

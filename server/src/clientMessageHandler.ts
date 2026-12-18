@@ -25,6 +25,7 @@ import {
   switchAgentAccount,
   switchAgentProvider,
   switchAllToAccount,
+  switchCodexModel,
 } from './agentSwitch.js';
 import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './assetLoader.js';
 import { cardOrderMessage, saveCardOrder } from './cardOrder.js';
@@ -620,7 +621,9 @@ export function handleClientMessage(
         type: 'agentModel',
         agentId,
         model: transcript ? lastModel(transcript) : '',
-        ...(agentId === 0 ? { codexModels: codexModels() } : {}),
+        ...(agentId === 0 || store.get(agentId)?.providerId === 'codex'
+          ? { codexModels: codexModels() }
+          : {}),
       });
       break;
     }
@@ -631,7 +634,23 @@ export function handleClientMessage(
       const agentId = msg.agentId as number;
       const model = msg.model as string;
       const agent = store.get(agentId);
-      if (!agent || !MODEL_NAMES[model]) break;
+      if (agent?.providerId === 'codex') {
+        if (runtime && ctx.ptyManager && launchModel('codex', model)) {
+          switchCodexModel(
+            {
+              store,
+              runtime,
+              ptyManager: ctx.ptyManager,
+              bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+              seatId: adapter?.loadSeats()[String(agentId)]?.seatId,
+            },
+            agentId,
+            model,
+          );
+        }
+        break;
+      }
+      if (!agent || !Object.hasOwn(MODEL_NAMES, model)) break;
       const teammate = agent.leadAgentId !== undefined && !ctx.ptyManager?.get(agentId);
       if (!teammate && agent.providerId !== 'claude') break;
       typeIntoAgent(

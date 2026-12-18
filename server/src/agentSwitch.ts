@@ -475,3 +475,46 @@ export function switchAllToAccount(
   // ponytail: a 5 s poll for the turn's end; hook the agent's status change if it lags.
   if (pendingAccount.size > 0 && !pendingTimer) pendingTimer = setInterval(flush, 5000);
 }
+
+// A new pick supersedes the previous request, even during a long turn.
+const modelTimers = new WeakMap<AgentState, ReturnType<typeof setTimeout>>();
+
+export function switchCodexModel(deps: SwitchDeps, agentId: number, model: string): void {
+  const { store, runtime, ptyManager } = deps;
+  const agent = store.get(agentId);
+  if (!agent || agent.providerId !== 'codex' || agent.agentName || agent.leadAgentId !== undefined)
+    return;
+  clearTimeout(modelTimers.get(agent));
+  const deadline = Date.now() + SESSION_WAIT_MS;
+  const apply = () => {
+    modelTimers.delete(agent);
+    const session = ptyManager.get(agentId);
+    if (store.get(agentId) !== agent || !session || !ptyManager.isAvailable()) return;
+    if (agentBusy(store.entries(), agentId, agent) || (!agent.jsonlFile && Date.now() < deadline)) {
+      modelTimers.set(agent, setTimeout(apply, 1500));
+      return;
+    }
+    const cwd = processCwd(session.pid) ?? agent.projectDir;
+    if (!cwd || !agent.jsonlFile || !fs.existsSync(agent.jsonlFile)) return;
+    const provider = launchProviderById('codex');
+    const role = roleOf(agent);
+    const nickname = nicknameOf(agent, provider);
+    const resume = { sessionId: agent.sessionId, transcript: agent.jsonlFile, seatId: deps.seatId };
+    ptyManager.dispose(agentId);
+    runtime.closeAgent(agentId);
+    const id = launchStandaloneAgent(
+      { store, runtime, ptyManager, provider },
+      {
+        directoryPath: cwd,
+        bypassPermissions: deps.bypassPermissions,
+        palette: agent.palette,
+        model,
+        resume,
+      },
+    );
+    if (id === null) return;
+    if (role) store.broadcast({ type: 'agentRole', id, role });
+    if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
+  };
+  apply();
+}

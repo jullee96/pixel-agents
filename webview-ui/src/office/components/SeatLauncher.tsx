@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 
-import type { ModelAlias } from '../../../../core/src/messages.js';
 import { useCast } from '../../characters/castStore.js';
 import { characterLabel } from '../../characters/profiles.js';
 import { CharacterMugShot } from '../../components/CharacterMugShot.js';
+import type { ModelAlias } from '../../components/modelNames.js';
 import { transport } from '../../transport/index.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { SeatOwner } from '../seatLaunch.js';
 import {
   SEAT_MODELS,
-  SEAT_OWNERS,
   seatAgent,
+  seatOwners,
   seatTitle,
   TEAM_LEAD,
   teammateRequest,
@@ -43,9 +43,11 @@ const SEAT_CLIS: ReadonlyArray<readonly [string, string]> = [
  * picks its name, its character (none = the one it wore) and the CLI to come back in.
  */
 export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherProps) {
-  const owner = SEAT_OWNERS[room];
+  const owner = seatOwners()[room];
   const [model, setModel] = useState<ModelAlias>('opus');
-  const [name, setName] = useState(() => owner?.title.split(' · ')[0] ?? '');
+  const [name, setName] = useState(() =>
+    owner?.title.includes(' · ') ? owner.title.split(' · ')[0] : (owner?.name ?? ''),
+  );
   const [palette, setPalette] = useState<number | undefined>(undefined);
   const [cli, setCli] = useState('claude');
   const cast = useCast();
@@ -68,7 +70,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
   }, [onClose]);
   if (!owner) return null;
 
-  const leadOwner = TEAM_LEAD && SEAT_OWNERS[TEAM_LEAD.area];
+  const leadOwner = TEAM_LEAD && seatOwners()[TEAM_LEAD.area];
   const leadId =
     owner.kind === 'teammate' && leadOwner
       ? seatAgent(leadOwner, officeState.characters.values(), officeState.agentSessions)
@@ -81,9 +83,10 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
     if (owner.kind === 'independent') {
       transport.send({
         type: 'launchAgent',
-        directoryPath: owner.directoryPath,
+        directoryPath: owner.directoryPath || undefined,
         providerId: cli === 'codex' ? 'codex' : 'claude',
-        nickname: name.trim() || owner.title.split(' · ')[0],
+        nickname:
+          name.trim() || (owner.title.includes(' · ') ? owner.title.split(' · ')[0] : undefined),
         role: heading,
         palette,
         model: cli === 'codex' ? codexModel || undefined : model,
@@ -179,7 +182,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
           )}
           {cli === 'codex' && (
             <select
-              className="seat-launcher-name"
+              className="seat-launcher-name codex-picker"
               aria-label="Codex 모델"
               value={codexModel}
               onChange={(e) => setCodexModel(e.target.value)}

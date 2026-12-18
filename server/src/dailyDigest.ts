@@ -52,6 +52,7 @@ export function dayFromJsonl(
   let tools = 0;
   const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const counted = new Set<string>();
+  let previous = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const line of text.split('\n')) {
     let rec: Record<string, unknown>;
     try {
@@ -59,7 +60,56 @@ export function dayFromJsonl(
     } catch {
       continue;
     }
-    if (!isToday(rec.timestamp, now) || (rec.isSidechain && !keepSidechain)) continue;
+    if (!rec || (rec.isSidechain && !keepSidechain)) continue;
+    const today = isToday(rec.timestamp, now);
+    const payload = rec.payload as
+      | {
+          type?: string;
+          message?: unknown;
+          info?: { total_token_usage?: Record<string, unknown> };
+        }
+      | undefined;
+    if (rec.type === 'event_msg' && payload?.type === 'token_count') {
+      // Codex emits cumulative snapshots, sometimes repeatedly. Keep yesterday's
+      // last snapshot as the baseline and handle a fresh counter after a reset.
+      const u = payload.info?.total_token_usage;
+      if (
+        !u ||
+        typeof u.input_tokens !== 'number' ||
+        typeof u.output_tokens !== 'number' ||
+        typeof rec.timestamp !== 'string' ||
+        !Number.isFinite(Date.parse(rec.timestamp))
+      )
+        continue;
+      const current = {
+        input: u.input_tokens,
+        output: u.output_tokens,
+        cacheRead: typeof u.cached_input_tokens === 'number' ? u.cached_input_tokens : 0,
+        cacheWrite: typeof u.cache_write_input_tokens === 'number' ? u.cache_write_input_tokens : 0,
+      };
+      if (today) {
+        const reset = current.input < previous.input || current.output < previous.output;
+        const delta = (k: keyof typeof current) =>
+          Math.max(0, current[k] - (reset ? 0 : previous[k]));
+        // Codex includes cached tokens in input and reasoning in output.
+        tokens.input += Math.max(0, delta('input') - delta('cacheRead') - delta('cacheWrite'));
+        tokens.output += delta('output');
+        tokens.cacheRead += delta('cacheRead');
+        tokens.cacheWrite += delta('cacheWrite');
+      }
+      previous = current;
+      continue;
+    }
+    if (!today) continue;
+    if (rec.type === 'response_item') {
+      if (payload?.type === 'function_call' || payload?.type === 'custom_tool_call') tools++;
+      continue;
+    }
+    if (rec.type === 'event_msg' && typeof payload?.message === 'string') {
+      if (payload.type === 'user_message') asks.push(firstLine(payload.message));
+      if (payload.type === 'agent_message') report = firstLine(payload.message);
+      continue;
+    }
     const message = rec.message as
       { id?: unknown; content?: unknown; usage?: Record<string, unknown> } | undefined;
     const parts = Array.isArray(message?.content)
