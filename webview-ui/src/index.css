@@ -2433,13 +2433,18 @@
   border-radius: 8px !important;
   box-shadow: none !important;
 }
-.fork-toolbar > .flex.shrink-0 {
-  border-radius: 8px;
-  overflow: hidden;
-}
+/* The + and the roster arrow as one rounded card. Rounded per button, not with
+   overflow: hidden on the card: that clipped the launch drawer, which opens above the +. */
 .fork-toolbar > .flex.shrink-0 button,
 .fork-toolbar > .flex.shrink-0 .size-52 {
   border-radius: 0 !important;
+}
+.fork-toolbar > .flex.shrink-0 > :first-child > .size-52,
+.fork-toolbar > .flex.shrink-0 > .size-52:first-child {
+  border-radius: 8px 0 0 8px !important;
+}
+.fork-toolbar > .flex.shrink-0 > button:last-child {
+  border-radius: 0 8px 8px 0 !important;
 }
 .fork-toolbar button:not(.size-52):not(.bg-accent):not(.bg-accent-bright) {
   background: rgba(255, 255, 255, 0.06);

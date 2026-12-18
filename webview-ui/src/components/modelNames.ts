@@ -1,5 +1,7 @@
 /** Fork: how the office names an agent's model (its last reply's, e.g. claude-opus-5-5). */
 
+import type { ModelAlias } from '../../../core/src/messages.js';
+
 /** Claude's kinds, the menu's order (Fable, Opus, Sonnet, Haiku). */
 const KINDS = ['fable', 'opus', 'sonnet', 'haiku'];
 
@@ -25,3 +27,13 @@ export function modelCounts(models: string[]): Array<[string, number]> {
   };
   return [...counts].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
+
+/** The models the menu offers: Claude Code's aliases for the latest of each. */
+// ponytail: the versions are only labels (the alias always runs the latest); bump them
+// when a new model ships.
+export const MODELS: Array<{ alias: ModelAlias; label: string }> = [
+  { alias: 'fable', label: 'Fable 5.2' },
+  { alias: 'opus', label: 'Opus 5.5' },
+  { alias: 'sonnet', label: 'Sonnet 5.5' },
+  { alias: 'haiku', label: 'Haiku 5.5' },
+];

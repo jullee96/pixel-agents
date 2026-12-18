@@ -250,6 +250,16 @@ describe('launchStandaloneAgent', () => {
     expect(harness.spawnArgs[0].args).toContain('--dangerously-skip-permissions');
   });
 
+  it('starts Claude on the picked model, the first message still last', () => {
+    const harness = workingPtyManager();
+
+    launch(harness, { model: 'haiku', prompt: 'hello' });
+
+    const args = harness.spawnArgs[0].args;
+    expect(args.slice(0, 2)).toEqual(['--model', 'haiku']);
+    expect(args.at(-1)).toBe('hello');
+  });
+
   // ── Refusal paths (each must leave the store and id counter untouched) ──
 
   it('returns null without burning an agent id when the terminal is unavailable', () => {

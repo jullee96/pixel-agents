@@ -742,6 +742,8 @@ export interface LaunchAgent {
   directoryPath?: string;
   providerId?: LaunchProviderId;
   palette?: number;
+  role?: string;
+  model?: string;
 }
 
 export type LaunchProviderId = 'claude' | 'codex';

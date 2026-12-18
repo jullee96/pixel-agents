@@ -348,6 +348,10 @@ export function handleClientMessage(
       // drawer row and carries its Directory's path; no directoryPath falls
       // back to the server cwd (launchStandaloneAgent's own default).
       const picked = rosterPick(msg.palette, getPaletteCount());
+      // Fork: the role and model picked in the drawer. The role is told to the agent as its
+      // first message, as the menu's role does; an unknown model alias is dropped.
+      const role = typeof msg.role === 'string' ? msg.role.trim().slice(0, 60) : '';
+      const model = typeof msg.model === 'string' && MODEL_NAMES[msg.model] ? msg.model : undefined;
       const launched = launchStandaloneAgent(
         {
           store,
@@ -359,11 +363,17 @@ export function handleClientMessage(
           directoryPath: msg.directoryPath as string | undefined,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
           palette: picked,
+          model,
+          prompt: role ? roleNotice(role) : undefined,
         },
       );
       // A roster pick moves to the front of every office's roster, once an
       // agent wears it: a launch that failed (no PTY, no command) records nothing.
       if (launched === null) break;
+      const launchedAgent = store.get(launched);
+      if (role && launchedAgent) {
+        store.broadcast({ type: 'agentRole', id: launched, role: saveRole(launchedAgent, role) });
+      }
       const recent = recordCharacterUse(picked);
       if (recent) store.broadcast(recent);
       break;

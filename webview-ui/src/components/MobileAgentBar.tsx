@@ -5,6 +5,7 @@ import { isTypingInTerminal } from '../terminal/terminalDom.js';
 import type { AgentAppearance, TabStatus } from './AgentCard.js';
 import { AgentCardList } from './AgentCardList.js';
 import { PhoneCharacterPicker } from './CharacterPicker.js';
+import type { LaunchExtras } from './LaunchDrawer.js';
 import { LaunchDrawer } from './LaunchDrawer.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
@@ -20,7 +21,7 @@ interface MobileAgentBarProps {
   onCloseAgent: (agentId: number) => void;
   /** Launch into a Directory picked from the + card's drawer, wearing
    *  `palette` when the launch started from the roster. */
-  onLaunchDirectory: (directory: Directory, palette?: number) => void;
+  onLaunchDirectory: (directory: Directory, palette?: number, extras?: LaunchExtras) => void;
   /** Directories offered by the launch drawer (tap on the + card). */
   directories: Directory[];
   /** Drawer's pinned `+ Directory` row — opens the Directory modal empty. */
@@ -161,9 +162,9 @@ export function MobileAgentBar({
             isOpen={menus.isDrawerOpen}
             directories={directories}
             pick={menus.pendingPick}
-            onSelect={(directory, palette) => {
+            onSelect={(directory, palette, extras) => {
               closeDrawer();
-              onLaunchDirectory(directory, palette);
+              onLaunchDirectory(directory, palette, extras);
             }}
             onAddDirectory={() => {
               closeDrawer();

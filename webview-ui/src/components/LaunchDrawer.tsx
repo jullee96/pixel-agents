@@ -8,6 +8,7 @@ import { useLongPress } from '../hooks/useLongPress.js';
 import { getLaunchProvider, setLaunchProvider } from '../launchProvider.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { DirectoryCharacterStrip } from './DirectoryCharacterStrip.js';
+import { MODELS } from './modelNames.js';
 import { Dropdown, DropdownItem } from './ui/Dropdown.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
@@ -18,7 +19,7 @@ interface LaunchDrawerProps {
    *  of the row's mug shots pressed), else as the Directory's defaults (in
    *  its order) decide. The surface owns the send, because what else a launch
    *  does differs per surface (mobile also slides to the new terminal). */
-  onSelect: (directory: Directory, palette?: number) => void;
+  onSelect: (directory: Directory, palette?: number, extras?: LaunchExtras) => void;
   /** Open the Directory modal empty (the pinned `+ Directory` row). */
   onAddDirectory: () => void;
   /** Open the Directory modal pre-filled with this entry (user-defined rows). */
@@ -34,6 +35,12 @@ interface LaunchDrawerProps {
 export interface RosterPick {
   palette: number;
   heading: ReactNode;
+}
+
+/** Fork: the role and model a roster pick launches with ('' = none, the CLI's default). */
+export interface LaunchExtras {
+  role: string;
+  model: string;
 }
 
 /**
@@ -86,6 +93,15 @@ export function LaunchDrawer({
     if (!isOpen) setPencilRow(null);
   }, [isOpen]);
 
+  // Fork: a roster pick's role and model, fresh on every opening.
+  const [role, setRole] = useState('');
+  const [model, setModel] = useState('');
+  useEffect(() => {
+    if (!isOpen) return;
+    setRole('');
+    setModel('');
+  }, [isOpen]);
+
   // Where the pencil goes, re-measured whenever its row or the drawer changes
   // size (a row showing every character grows taller, the drawer wider).
   useLayoutEffect(() => {
@@ -120,7 +136,7 @@ export function LaunchDrawer({
 
   // With a roster pick there are no mug shots: the launch wears the pick.
   const select = (directory: Directory, palette?: number) =>
-    onSelect(directory, pick ? pick.palette : palette);
+    pick ? onSelect(directory, pick.palette, { role, model }) : onSelect(directory, palette);
 
   return (
     // Open even with no Directories: `+ Directory` is always worth showing, and
@@ -136,6 +152,39 @@ export function LaunchDrawer({
         )}
         {/* Standalone only: VS Code launches Claude Code in its own terminals. */}
         {isBrowserRuntime && <LaunchProviderSwitch />}
+        {/* Fork: a roster pick's role (told to the agent as its first message) and Claude
+            model; then a Directory row launches. */}
+        {pick && (
+          <div className="shrink-0 flex flex-col gap-4 px-12 pb-6">
+            <input
+              type="text"
+              value={role}
+              maxLength={60}
+              aria-label="Role"
+              placeholder="e.g. reviewer, researcher"
+              onChange={(e) => setRole(e.target.value)}
+              className="text-sm py-2 px-4 bg-bg border-2 border-border rounded-none text-text"
+            />
+            <div role="radiogroup" aria-label="Model" className="flex gap-4">
+              {[{ alias: '', label: 'Default' }, ...MODELS].map(({ alias, label }) => (
+                <button
+                  key={alias}
+                  type="button"
+                  role="radio"
+                  aria-checked={model === alias}
+                  onClick={() => setModel(alias)}
+                  className={`flex-1 px-6 py-1 text-xs border-2 rounded-none cursor-pointer whitespace-nowrap ${
+                    model === alias
+                      ? 'bg-accent border-accent text-white'
+                      : 'bg-btn-bg border-border text-text-muted hover:text-text'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {/* DropdownItem hard-resets to border-none, so the separator lives on
             this wrapper. Pinned: it never scrolls away with the rows. */}
         <div

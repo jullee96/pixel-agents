@@ -67,6 +67,7 @@ export const KO: Record<string, string> = {
   'e.g. reviewer, researcher': '예: 리뷰어, 조사 담당',
   'Tell the agent too': '에이전트에게도 알리기',
   'Save role': '역할 저장',
+  Default: '기본',
   Nickname: '닉네임',
   // The agent menu (a right-click on a character)
   'Open chat': '대화 열기',
@@ -492,6 +493,7 @@ export const KO_PATTERNS: Array<[RegExp, string]> = [
   [/^Updated (\d+)h (\d+)m ago$/, '$1시간 $2분 전 갱신'],
   [/^Updates once a (.+) session replies$/, '$1 세션이 응답하면 갱신됩니다'],
   [/^YouTube player error (\d+)$/, 'YouTube 플레이어 오류 $1'],
+  [/^Launch (.+) in$/, '$1 캐릭터로 띄울 폴더'],
 ];
 
 /** Korean for one piece of UI text, or null when there is none. Keeps surrounding whitespace. */

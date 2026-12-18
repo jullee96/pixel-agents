@@ -1303,6 +1303,16 @@ components:
             Character the agent wears, as an index into the character profiles
             (picked from the roster). Absent, the Directory's default characters
             apply, else the server picks one at random.
+        role:
+          type: string
+          description: >-
+            Fork: the role the agent starts with (saved like a role set from its
+            menu, and told to it as its first message).
+        model:
+          type: string
+          description: >-
+            Fork: Claude Code's model alias to start on (fable, opus, sonnet,
+            haiku). Absent, the CLI's default. Codex ignores it.
 
     LaunchProviderId:
       type: string

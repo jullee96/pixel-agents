@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import type { ClientMessage, ModelAlias } from '../../../core/src/messages.js';
+import type { ClientMessage } from '../../../core/src/messages.js';
 import { useCast } from '../characters/castStore.js';
 import { characterLabel } from '../characters/profiles.js';
 import { translateKo } from '../i18n/ko.js';
@@ -8,7 +8,7 @@ import { isKoreanMode } from '../i18n/koreanMode.js';
 import { transport } from '../transport/index.js';
 import { claudeAccounts, subscribeUsage } from '../usage/usageStore.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
-import { modelLabel } from './modelNames.js';
+import { modelLabel, MODELS } from './modelNames.js';
 
 /** Its own words through 한국어 mode's dictionary: the menu holds the user's names and roles,
  *  so it is never run through the page translator (as the chat window). */
@@ -18,16 +18,6 @@ function tr(text: string): string {
 }
 
 const CLI_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex' };
-/** The models the menu offers: Claude Code's aliases for the latest of each. */
-// ponytail: the versions are only labels (the alias always runs the latest); bump them
-// when a new model ships.
-const MODELS: Array<{ alias: ModelAlias; label: string }> = [
-  { alias: 'fable', label: 'Fable 5.2' },
-  { alias: 'opus', label: 'Opus 5.5' },
-  { alias: 'sonnet', label: 'Sonnet 5.5' },
-  { alias: 'haiku', label: 'Haiku 5.5' },
-];
-
 interface AgentMenuProps {
   agentId: number;
   /** Where the right-click was (viewport px). */

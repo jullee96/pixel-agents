@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import type { LaunchExtras } from '../components/LaunchDrawer.js';
 import type { Directory } from '../hooks/useExtensionMessages.js';
 import type { TerminalDrawerController } from '../hooks/useTerminalDrawer.js';
 import type { OfficeState } from '../office/engine/officeState.js';
@@ -17,7 +18,7 @@ export interface MobileShellController {
   /** A Directory picked from the + card's drawer: launch into it (wearing
    *  `palette` when a character was picked first). App slides over once the
    *  new terminal appears (`drawer.lastLaunched`). */
-  launch: (directory: Directory, palette?: number) => void;
+  launch: (directory: Directory, palette?: number, extras?: LaunchExtras) => void;
   /** A running conversation pressed in the menu: focus its agent and, when it
    *  has a pane, slide to it. */
   openAgent: (agentId: number) => void;
@@ -28,7 +29,7 @@ interface MobileShellInputs {
   terminalAgentIds: number[];
   drawer: TerminalDrawerController;
   focusedAgentId: number | null;
-  launchAgent: (directory: Directory, palette?: number) => void;
+  launchAgent: (directory: Directory, palette?: number, extras?: LaunchExtras) => void;
 }
 
 /**

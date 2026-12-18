@@ -5,6 +5,7 @@ import { popClass, usePresence } from '../hooks/usePresence.js';
 import { useRosterLaunch } from '../hooks/useRosterLaunch.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { CharacterRow } from './CharacterPicker.js';
+import type { LaunchExtras } from './LaunchDrawer.js';
 import { LaunchDrawer, LaunchProviderSwitch } from './LaunchDrawer.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
@@ -31,7 +32,7 @@ interface BottomToolbarProps {
   terminalUnavailableReason: string | null;
   /** A Directory picked from the + drawer: launch into it (wearing `palette`
    *  when a character was picked first). */
-  onLaunch: (directory: Directory, palette?: number) => void;
+  onLaunch: (directory: Directory, palette?: number, extras?: LaunchExtras) => void;
 }
 
 /** Every toolbar button's height: the labelled ones' natural height (26 px
@@ -97,9 +98,9 @@ export function BottomToolbar({
     closeDelayMs: ROSTER_HOVER_CLOSE_DELAY_MS,
   });
 
-  const handleDirectorySelect = (directory: Directory, palette?: number) => {
+  const handleDirectorySelect = (directory: Directory, palette?: number, extras?: LaunchExtras) => {
     closeDrawer();
-    onLaunch(directory, palette);
+    onLaunch(directory, palette, extras);
   };
 
   const rosterPanel = usePresence(menus.isRosterOpen);
