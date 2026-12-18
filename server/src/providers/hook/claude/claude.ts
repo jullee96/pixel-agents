@@ -187,6 +187,7 @@ function normalizeHookEvent(
       return { sessionId, event: { kind: 'toolEnd', toolId: 'current' } };
 
     case 'Stop':
+    case 'StopFailure':
       return { sessionId, event: { kind: 'turnEnd' } };
 
     case 'UserPromptSubmit':

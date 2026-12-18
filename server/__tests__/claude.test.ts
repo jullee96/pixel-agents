@@ -130,6 +130,14 @@ describe('claudeProvider', () => {
       }
     });
 
+    it('ends the turn on StopFailure (an API error, e.g. a usage limit, cut it off)', () => {
+      const result = claudeProvider.normalizeHookEvent({
+        hook_event_name: 'StopFailure',
+        session_id: 'sess-1',
+      });
+      expect(result?.event.kind).toBe('turnEnd');
+    });
+
     it('ignores UserPromptSubmit (no normalized kind yet)', () => {
       const result = claudeProvider.normalizeHookEvent({
         hook_event_name: 'UserPromptSubmit',

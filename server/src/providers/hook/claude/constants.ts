@@ -24,7 +24,8 @@ export const LEGACY_HOOK_SCRIPT_NAME = 'pixel-agents-hook.js';
  *  data-collection surface: Claude Code POSTs each of these payloads to the
  *  local server, so an event we do not act on is scope we should not ask for.
  *  SessionStart/SessionEnd handle session lifecycle (start, /clear, resume, exit).
- *  Stop/PermissionRequest/Notification handle turn completion and permission UI.
+ *  Stop/PermissionRequest/Notification handle turn completion and permission UI;
+ *  StopFailure ends a turn an API error cut off (a usage limit, say).
  *  SubagentStart/SubagentStop/TeammateIdle/TaskCompleted power Agent Teams.
  *
  *  Deliberately NOT installed: UserPromptSubmit and TaskCreated. Both normalize
@@ -36,6 +37,7 @@ export const CLAUDE_HOOK_EVENTS = [
   'SessionStart',
   'SessionEnd',
   'Stop',
+  'StopFailure',
   'PermissionRequest',
   'Notification',
   'PreToolUse',
