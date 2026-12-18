@@ -20,6 +20,74 @@
 
 <br/>
 
+## 이 포크에서 바뀐 것 (`custom-v1.6`)
+
+이 브랜치는 Pixel Agents v1.6.0 위에, 한 팀이 Claude Code 에이전트 여러 명을 사무실에 띄워 놓고 매일 쓰면서 더한 기능을 모은 것이에요. 원본의 기능과 사용법은 아래 원래 README에 그대로 있어요. 캡처는 이름과 대화를 예시로 바꿔 찍었어요.
+
+![사무실 전체: 왼쪽 팀 현황, 사용량 카드, 건물 미니맵, 층별 사무실](docs/fork/office.png)
+
+![오른쪽에 붙는 대화창: 대화가 시간순으로 이어지고, 에이전트가 일하는 동안 맨 아래에서 별이 돌아요](docs/fork/chat.png)
+
+![왼쪽 모서리 버튼(녹음, 접힌 사용량, 접힌 건물)과 방 이름표를 눌렀을 때 뜨는 띄우기 창](docs/fork/corner-tools.png)
+
+### 화면
+
+- 사무실 오른쪽에 붙는 대화창. 사용자 질문, 생각, 도구 호출(입력·출력), 답변이 한 줄 타임라인으로 이어져요. 파일 첨부, `@`로 다른 에이전트 지정, `/` 명령 메뉴, 권한 요청과 질문에 대한 답도 여기서 해요.
+- 에이전트가 일하는 동안 대화창 맨 아래에 Claude Code처럼 별이 돌고, 지금 하는 일과 경과 시간이 나와요.
+- 한국어 모드. 화면 문구 전체를 한국어로 바꿔요.
+- 왼쪽 모서리 버튼 줄에 회의 녹음 버튼을 넣었어요. 탭이나 화면 소리를 마이크와 섞어 서버 PC에 10분 단위로 저장해요.
+- 사용량 카드와 건물 미니맵은 제목을 누르면 모서리 버튼 줄의 작은 아이콘으로 접혀요.
+- 건물 미니맵. 층(`floors`)이 있는 배치를 비스듬한 건물로 보여 주고, 층을 눌러 그 층만 볼 수 있어요.
+- 방 이름표, 파트별 "오늘 요약" 보드, 서로 메시지를 주고받는 에이전트가 회의실에 모이는 동작을 넣었어요.
+- 방 이름표를 누르면 그 방 주인의 대화창이 열려요. 주인이 꺼져 있으면 모델을 골라 마지막 대화를 이어서 띄우거나, 팀원이면 팀장에게 띄워 달라고 요청해요.
+- 턴이 끝난 에이전트 알림, 팀 현황 패널, 휴대폰에서 아래 카드로 대화창 열기를 넣었어요.
+- 창이 좁을 때(화면 분할)도 오른쪽 패널 폭을 끌어서 바꿀 수 있어요.
+
+### 캐릭터와 그림
+
+- 고양이 9종. 원본의 Gitcat 펫을 바탕으로 품종별 색을 입히고, 앉기·낮잠·기지개 같은 자세를 더했어요. 캣타워와 방석도 있어요.
+- 사무실 가구(책상, 메시 의자, 소파, 빈백, 화분, 유리창, 엘리베이터, 탕비실, 파트 보드 등)와 한국어 글꼴(Pretendard, Galmuri, 둘 다 SIL OFL)을 넣었어요.
+- 그림은 `tools/fork-art/`의 스크립트로 다시 그릴 수 있어요.
+
+### 서버
+
+- 에이전트별 대화 기록을 읽어 대화창에 보내요. 팀원 메시지와 다른 세션에서 온 메시지도 포함돼요.
+- Claude 계정을 여러 개 등록해 계정마다 따로 로그인(`CLAUDE_CONFIG_DIR`)하고, 계정별 사용량을 보여 줘요. 에이전트를 계정 사이에서 옮길 수 있어요.
+- 에이전트가 쓰는 모델을 마지막 답변에서 읽어 보여 주고, 사무실에서 바꿀 수 있어요.
+- Claude Code 말고 Codex 에이전트도 사무실에 띄울 수 있어요.
+- 역할, 별명, 겉모습을 세션별로 기억해요. 같은 역할의 팀원은 캐릭터 하나로 묶어요.
+- 대화창에 붙인 파일은 `~/.pixel-agents/uploads/`에 저장돼요.
+
+### 우리 사무실 값 넣기 (`site.json`)
+
+팀 이름, 방 이름, 방 주인 세션 같은 값은 코드에 넣지 않고 `webview-ui/site/site.json`에서 읽어요. 이 파일은 git에 올라가지 않아요. 없으면 방 이름표 버튼, 파트별 자리, 회의, 도서관 링크 기능이 꺼진 채로 동작해요.
+
+```bash
+cp webview-ui/site/site.example.json webview-ui/site/site.json   # 값 채우기
+npm run build:webview                                             # 서버 재시작은 필요 없음
+```
+
+| 필드                          | 하는 일                                                              |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `parts`                       | 역할이나 팀원 이름이 `match`(정규식)에 걸리면 그 방(`area`)에 앉혀요 |
+| `leadArea`, `meetingArea`     | 팀장 자리와 회의실로 쓸 방 이름                                      |
+| `seats`                       | 방 이름표를 눌렀을 때 열 주인. 세션(`sessionId`)이나 팀원(`name`)    |
+| `teamLead`, `teammateRequest` | 팀원을 띄워 달라고 부탁할 팀장과 그 문구                             |
+| `library`                     | 이 방을 누르면 열 링크                                               |
+
+### 더 할 수 있는 것
+
+- 원본 v1.7.0 반영. 포크의 `main`은 원본 최신이고, 이 브랜치는 v1.6.0 기준이라 합칠 때 충돌 정리가 필요해요.
+- 회의록 자동화. 녹음 파일을 받아쓰기(Whisper 등)하고 요약해 알림까지 보내는 단계는 아직 사람이 손으로 해요.
+- `site.json`을 빌드 없이 읽기. 서버가 `~/.pixel-agents/site.json`을 내려주면 값을 고칠 때마다 다시 빌드하지 않아도 돼요.
+- 방 주인을 세션 번호 대신 별명으로 찾기. 지금은 주인이 새 대화로 갈아타면 `site.json`의 `sessionId`를 고쳐야 해요.
+- 방 이름표 띄우기 창의 문구는 아직 한국어만 있어요. 영어 문구를 더하면 한국어 모드가 아닐 때도 자연스러워요.
+- 알려진 문제: 화면을 분할했을 때 카드 줄 아래에 노란 사각형이 가끔 보인다는 제보가 있는데, 아직 재현하지 못했어요.
+
+원본은 Pablo De Lucca의 [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents)(MIT)예요. 이 포크도 같은 MIT 라이선스를 따르고, 추가한 글꼴은 `webview-ui/public/fonts/`에 OFL 라이선스 파일을 같이 두었어요.
+
+---
+
 Pixel Agents turns the AI coding agents running in your terminals into animated pixel-art characters working in a tiny office. They walk to their desks, sit down, type when they're editing files, read when they're searching, and flag you visually when they're stuck waiting for input. The office is also where you run them: launch an agent into a project, pick its character, and see how much context it has left.
 
 It ships in two forms from the same codebase:
