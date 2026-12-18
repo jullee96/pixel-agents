@@ -30,6 +30,7 @@ const debug = process.env.PIXEL_AGENTS_DEBUG !== '0';
 import type { HookProvider } from '../../core/src/provider.js';
 import type { TeamProvider } from '../../core/src/teamProvider.js';
 import type { ITerminalAdapter } from '../../core/src/terminalAdapter.js';
+import { nicknameOf, roleOf, saveNickname, saveRole } from './agentRoles.js';
 import { createAgentState } from './agentState.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { classifySpawn, spawnToolIdOfTask } from './backgroundSpawns.js';
@@ -609,6 +610,108 @@ export function setDirectoryNameResolver(resolver: DirectoryNameResolver): void 
   directoryNameResolver = resolver;
 }
 
+function mtimeMs(file: string): number {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** Mid-turn, a tool or a permission prompt up — unless its transcript has been quiet for
+ *  10 minutes (a teammate ended mid-turn, or one a restart restored, stays "busy"). */
+const teammateBusy = (a: AgentState) =>
+  (!!a.turnActive || a.activeToolIds.size > 0 || a.permissionSent) &&
+  Date.now() - mtimeMs(a.jsonlFile) < 10 * 60_000;
+
+/** Fork: a character now goes by another spawn's name — carry the user's role and nickname
+ *  to it (they are kept per session#name) and tell the clients the new name. */
+function renameTeammate(agents: AgentStateStore, agent: AgentState, name: string): void {
+  if (!name || agent.agentName === name) return;
+  const role = roleOf(agent);
+  const nickname = nicknameOf(agent, null);
+  agent.agentName = name;
+  if (role && !roleOf(agent)) saveRole(agent, role);
+  if (nickname && !nicknameOf(agent, null)) saveNickname(agent, nickname);
+  agents.broadcast({
+    type: 'agentTeamInfo',
+    id: agent.id,
+    teamName: agent.teamName,
+    agentName: name,
+    isTeamLead: agent.isTeamLead ?? false,
+    leadAgentId: agent.leadAgentId,
+  });
+}
+
+/** Fork: point a character at another transcript (a later spawn of its role). */
+function retargetTeammate(
+  agent: AgentState,
+  file: string,
+  agents: AgentStateStore,
+  fileWatchers: Map<number, fs.FSWatcher>,
+  pollingTimers: Map<number, ReturnType<typeof setInterval>>,
+  waitingTimers: Map<number, ReturnType<typeof setTimeout>>,
+  permissionTimers: Map<number, ReturnType<typeof setTimeout>>,
+): void {
+  const oldTimer = pollingTimers.get(agent.id);
+  if (oldTimer) clearInterval(oldTimer);
+  pollingTimers.delete(agent.id);
+  agent.jsonlFile = file;
+  agent.fileOffset = 0;
+  agent.lineBuffer = '';
+  agent.lastDataAt = Date.now();
+  agent.linesProcessed = 0;
+  agent.isWaiting = false;
+  startFileWatching(
+    agent.id,
+    file,
+    agents,
+    fileWatchers,
+    pollingTimers,
+    waitingTimers,
+    permissionTimers,
+  );
+  readNewLines(agent.id, agents, waitingTimers, permissionTimers);
+}
+
+/**
+ * Fork: one character per role. A Lead that spawns "backend-advisory" and later
+ * "backend-report" (both run the backend definition) shows one back-end
+ * character: per role its newest transcript stays (and any still working), the rest go,
+ * their role and nickname kept on the one that stays.
+ */
+function collapseTeammatesByRole(
+  agents: AgentStateStore,
+  parentAgentId: number,
+  roleByFile: Map<string, string>,
+): void {
+  const groups = new Map<string, AgentState[]>();
+  for (const a of agents.values()) {
+    if (a.leadAgentId !== parentAgentId || !a.agentName) continue;
+    const role = roleByFile.get(a.jsonlFile) ?? a.agentName;
+    groups.set(role, [...(groups.get(role) ?? []), a]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    group.sort((x, y) => mtimeMs(y.jsonlFile) - mtimeMs(x.jsonlFile));
+    const [keep, ...rest] = group;
+    for (const a of rest) {
+      if (teammateBusy(a)) continue;
+      const role = roleOf(a);
+      const nickname = nicknameOf(a, null);
+      if (role && !roleOf(keep)) {
+        saveRole(keep, role);
+        agents.broadcast({ type: 'agentRole', id: keep.id, role });
+      }
+      if (nickname && !nicknameOf(keep, null)) {
+        saveNickname(keep, nickname);
+        agents.broadcast({ type: 'agentNickname', id: keep.id, nickname });
+      }
+      teammateRemovalCallback?.(a.id);
+    }
+  }
+}
+
 /**
  * Scan the provider's teammate transcripts for a given lead session.
  * Each teammate gets its own independent agent (positive ID) with file watching.
@@ -630,6 +733,8 @@ export function scanForTeammateFiles(
 
   persistAgents: () => void,
   onAgentCreated?: (agent: AgentState) => void,
+  /** Adopt only the transcripts this accepts (fork: restore picks in-process teammates). */
+  accept?: (teammate: { inProcessTeammate?: boolean }) => boolean,
 ): void {
   if (!teamProvider) return;
   const parentAgent = agents.get(parentAgentId);
@@ -638,8 +743,17 @@ export function scanForTeammateFiles(
   const teammates = teamProvider.discoverTeammates(projectDir, sessionId, parentAgent?.teamName);
   const parentLive = parentAgent ? liveSpawnToolIds(parentAgent) : null;
 
+  // Oldest first, so a name's newest transcript is the one it ends on (fork:
+  // a lead that re-spawned its team leaves the old transcripts behind).
+  teammates.sort((a, b) => mtimeMs(a.jsonlPath) - mtimeMs(b.jsonlPath));
+  // Fork: each transcript's role, to keep one character per role.
+  const roleByFile = new Map(teammates.map((t) => [t.jsonlPath, t.role ?? t.teammateName]));
   for (const teammate of teammates) {
+    if (accept && !accept(teammate)) continue;
     const { jsonlPath: file, teammateName, sessionId: ownSessionId } = teammate;
+    // Fork: no name = a one-off sub-agent, not a Teammate (name is the sole
+    // distinction); a restart must not seat a finished one as a team member.
+    if (!ownSessionId && !teammate.name) continue;
     // Live-spawn sidecars belong to scanForBackgroundAgentFiles, which
     // classifies them by name: named background -> teammate, everything else
     // -> watched sub-agent. Adopting them here would race that classification
@@ -662,9 +776,13 @@ export function scanForTeammateFiles(
     // Deduplicate by teammate name per parent: if we already have a live agent
     // with the same name for this parent, reassign it to the new JSONL file
     // (Claude may restart a teammate, creating a new .jsonl for the same role).
+    // Fork: or the same role under another name (a later one-job spawn of it).
+    const role = roleByFile.get(file);
     let existingTeammate: AgentState | undefined;
     for (const a of agents.values()) {
-      if (a.leadAgentId === parentAgentId && a.agentName === teammateName) {
+      if (a.leadAgentId !== parentAgentId) continue;
+      const sameRole = !!role && !teammateBusy(a) && roleByFile.get(a.jsonlFile) === role;
+      if (a.agentName === teammateName || sameRole) {
         existingTeammate = a;
         break;
       }
@@ -689,6 +807,8 @@ export function scanForTeammateFiles(
         existingTeammate.sessionId = ownSessionId;
         teammateRegisterCallback?.(ownSessionId, existingTeammate.id);
       }
+      renameTeammate(agents, existingTeammate, teammate.name ?? teammateName);
+      persistAgents();
       startFileWatching(
         existingTeammate.id,
         file,
@@ -723,12 +843,9 @@ export function scanForTeammateFiles(
       teamUsesTmux: parentAgent?.teamUsesTmux,
     });
 
-    if (parentAgent?.palette !== undefined) {
-      agent.palette = parentAgent.palette;
-      agent.repeat = parentAgent.repeat ?? 0;
-    } else {
-      assignPaletteIfNeeded(agent, agents);
-    }
+    // Fork: a teammate gets a look of its own, not its lead's, so a team reads
+    // as different people (and a lead dressed as a cat keeps it to itself).
+    assignPaletteIfNeeded(agent, agents);
     agents.set(id, agent);
     persistAgents();
 
@@ -756,6 +873,7 @@ export function scanForTeammateFiles(
     );
     readNewLines(id, agents, waitingTimers, permissionTimers);
   }
+  collapseTeammatesByRole(agents, parentAgentId, roleByFile);
 }
 
 /** A lead's LIVE spawn tool ids: its background spawns (kept alive past their
@@ -827,6 +945,7 @@ export function scanForBackgroundAgentFiles(
   if (live.size === 0) return;
 
   const entries = teamProvider.discoverTeammates(lead.projectDir, lead.sessionId);
+  const roleByFile = new Map(entries.map((e) => [e.jsonlPath, e.role ?? e.teammateName]));
   for (const sidecar of entries) {
     // The spawn is known by its LIVE tool id: the SendMessage call that
     // revived it, when the sidecar's own spawn is long gone.
@@ -857,6 +976,38 @@ export function scanForBackgroundAgentFiles(
       continue;
     }
 
+    // Fork: a named spawn of a role this lead already shows (resting) takes over that
+    // character — one per role — instead of seating another.
+    const role = roleByFile.get(sidecar.jsonlPath);
+    const same = role
+      ? [...agents.values()].find(
+          (a) =>
+            a.leadAgentId === leadId &&
+            !!a.agentName &&
+            !teammateBusy(a) &&
+            (roleByFile.get(a.jsonlFile) ?? a.agentName) === role,
+        )
+      : undefined;
+    if (same) {
+      console.log(
+        `[Pixel Agents] Teammate "${sidecar.name}" takes over role "${role}" (Agent ${same.id})`,
+      );
+      same.spawnToolUseId = spawnToolId;
+      renameTeammate(agents, same, sidecar.name ?? '');
+      persistAgents();
+      agents.broadcast({ type: 'subagentClear', id: leadId, parentToolId: spawnToolId });
+      retargetTeammate(
+        same,
+        sidecar.jsonlPath,
+        agents,
+        fileWatchers,
+        pollingTimers,
+        waitingTimers,
+        permissionTimers,
+      );
+      continue;
+    }
+
     // Named spawn = Teammate.
     const id = nextAgentIdRef.current++;
     const agent = createAgentState({
@@ -874,12 +1025,9 @@ export function scanForBackgroundAgentFiles(
       spawnToolUseId: spawnToolId,
     });
 
-    if (lead.palette !== undefined) {
-      agent.palette = lead.palette;
-      agent.repeat = lead.repeat ?? 0;
-    } else {
-      assignPaletteIfNeeded(agent, agents);
-    }
+    // Fork: a teammate gets a look of its own, not its lead's, so a team reads
+    // as different people (and a lead dressed as a cat keeps it to itself).
+    assignPaletteIfNeeded(agent, agents);
     agents.set(id, agent);
 
     // Derived team: spawning a named agent makes the spawner a Lead, whether

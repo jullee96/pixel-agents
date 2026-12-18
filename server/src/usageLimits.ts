@@ -17,12 +17,21 @@ import { isDeepStrictEqual } from 'util';
 import type { UsageBridgeStatus, UsageLimits, UsageWindow } from '../../core/src/messages.js';
 import type { HookProvider, ReportedUsage } from '../../core/src/provider.js';
 import {
+  accountEnv,
+  currentAccount,
+  isLoggedIn,
+  listAccounts,
+  usageKey,
+} from './claudeAccounts.js';
+import {
   PIXEL_AGENTS_DIR,
   USAGE_LIMITS_FILE_NAME,
+  USAGE_POLL_MS,
   USAGE_UNCHANGED_REFRESH_MS,
 } from './constants.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
-import { hookProviders } from './providers/index.js';
+import { queryClaudeUsage, usageFromGetUsage } from './providers/hook/claude/claudeUsagePoll.js';
+import { hookProviderById, hookProviders } from './providers/index.js';
 import { isRecord } from './serverConfig.js';
 
 /** A provider's last report: its windows and when it arrived (epoch ms). */
@@ -34,6 +43,8 @@ interface StoredUsage extends ReportedUsage {
 export const PRIVILEGED_BROADCAST_TYPES: ReadonlySet<string> = new Set([
   'usageLimits',
   'usageBridgeStatus',
+  'claudeAccounts',
+  'claudeLogin',
 ]);
 
 let cache: Record<string, StoredUsage> | null = null;
@@ -59,12 +70,14 @@ function parseStored(raw: unknown): Record<string, StoredUsage> {
   if (!isRecord(raw)) return out;
   for (const [id, entry] of Object.entries(raw)) {
     if (!isRecord(entry)) continue;
-    const { fiveHour, sevenDay, updatedAt } = entry;
+    const { fiveHour, sevenDay, spendLimit, modelWeekly, updatedAt } = entry;
     if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) continue;
     out[id] = {
       updatedAt,
       ...(isWindow(fiveHour) ? { fiveHour } : {}),
       ...(isWindow(sevenDay) ? { sevenDay } : {}),
+      ...(isWindow(spendLimit) ? { spendLimit } : {}),
+      ...(Array.isArray(modelWeekly) ? { modelWeekly: modelWeekly.filter(isWindow) } : {}),
     };
   }
   return out;
@@ -94,14 +107,23 @@ export function recordUsageReport(
   provider: HookProvider,
   raw: unknown,
   now: number = Date.now(),
+  key: string = provider.id,
 ): boolean {
   const limits = provider.usageBridge?.normalizeReport(raw);
-  if (!limits) return false;
+  return limits ? recordUsage(key, limits, now) : false;
+}
+
+/** Store limits however they were read (status line report or /usage poll), under the
+ *  provider's id or (fork) a Claude account's usage key; true when the office should
+ *  hear about it (see recordUsageReport). */
+function recordUsage(key: string, limits: ReportedUsage, now: number): boolean {
   const all = stored();
-  const prev = all[provider.id];
+  const prev = all[key];
   const next: StoredUsage = {
     ...(prev?.fiveHour ? { fiveHour: prev.fiveHour } : {}),
     ...(prev?.sevenDay ? { sevenDay: prev.sevenDay } : {}),
+    ...(prev?.spendLimit ? { spendLimit: prev.spendLimit } : {}),
+    ...(prev?.modelWeekly ? { modelWeekly: prev.modelWeekly } : {}),
     ...limits,
     updatedAt: now,
   };
@@ -109,7 +131,7 @@ export function recordUsageReport(
   const { updatedAt: _nextAt, ...nextWindows } = next;
   const moved = !isDeepStrictEqual(prevWindows, nextWindows);
   if (!moved && prev && now - prev.updatedAt < USAGE_UNCHANGED_REFRESH_MS) return false;
-  all[provider.id] = next;
+  all[key] = next;
   try {
     writeJsonAtomic(usageFilePath(), all);
   } catch (err) {
@@ -123,6 +145,52 @@ export function recordUsageReport(
 export function usageLimitsMessage(providerId: string): UsageLimits {
   const entry = stored()[providerId];
   return { type: 'usageLimits', providerId, ...(entry ?? {}) };
+}
+
+/** Fork: read one Claude account's plan limits from Claude Code itself (its /usage
+ *  data); the `usageLimits` message when they moved, else null. */
+export async function pollClaudeUsage(accountId: string): Promise<UsageLimits | null> {
+  if (!hookProviderById('claude')?.usageBridge || !isLoggedIn(accountId)) return null;
+  const limits = usageFromGetUsage(await queryClaudeUsage(accountEnv(accountId)));
+  const key = usageKey(accountId);
+  return limits && recordUsage(key, limits, Date.now()) ? usageLimitsMessage(key) : null;
+}
+
+/**
+ * Fork: read every Claude account's plan limits now and every USAGE_POLL_MS, so
+ * the bars stay fresh without a terminal session and show the per-model weekly
+ * windows the status line leaves out.
+ */
+export function startClaudeUsagePoll(onChange: (message: UsageLimits) => void): void {
+  const poll = async () => {
+    for (const account of listAccounts()) {
+      const message = await pollClaudeUsage(account.id);
+      if (message) onChange(message);
+    }
+  };
+  void poll();
+  setInterval(() => void poll(), USAGE_POLL_MS).unref();
+}
+
+/** Fork: a Claude account at its 5-hour or weekly limit until that window resets (the
+ *  office's "out", webview usageBarView.accountState). Unknown usage is not at a limit. */
+function atLimit(accountId: string, nowMs: number): boolean {
+  const entry = stored()[usageKey(accountId)];
+  return [entry?.fiveHour, entry?.sevenDay].some(
+    (w) => !!w && w.usedPercentage >= 100 && w.resetsAt * 1000 > nowMs,
+  );
+}
+
+/** Fork: the account Claude agents should move to because the current one is at its
+ *  limit — the first other logged-in account that isn't; null to stay (current has room,
+ *  or every account is spent). */
+export function limitFallbackAccount(nowMs: number = Date.now()): string | null {
+  const current = currentAccount();
+  if (!atLimit(current, nowMs)) return null;
+  const next = listAccounts().find(
+    (a) => a.id !== current && isLoggedIn(a.id) && !atLimit(a.id, nowMs),
+  );
+  return next?.id ?? null;
 }
 
 /** The `usageBridgeStatus` message: install state, plus why a change failed. */
@@ -146,7 +214,14 @@ export function usageBridgeStatusMessage(
 export function usageSnapshotMessages(): Array<UsageBridgeStatus | UsageLimits> {
   return hookProviders
     .filter((provider) => provider.usageBridge)
-    .flatMap((provider) => [usageBridgeStatusMessage(provider), usageLimitsMessage(provider.id)]);
+    .flatMap((provider) => [usageBridgeStatusMessage(provider), usageLimitsMessage(provider.id)])
+    .concat(
+      // Fork: the added Claude accounts' usage too.
+      listAccounts()
+        .map((a) => usageKey(a.id))
+        .filter((key) => key !== 'claude')
+        .map(usageLimitsMessage),
+    );
 }
 
 /**

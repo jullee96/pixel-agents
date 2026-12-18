@@ -27,6 +27,9 @@ describe('claudeTeamProvider', () => {
     // Non-boolean run_in_background must not trigger the teammate path.
     { tool: 'Agent', input: { run_in_background: 'true' }, expected: false },
     { tool: 'Agent', input: { run_in_background: 1 }, expected: false },
+    // In-process teammates (agent teams on) come named, with no background flag.
+    { tool: 'Agent', input: { name: 'alice', description: 'x' }, expected: true },
+    { tool: 'Agent', input: { name: '' }, expected: false },
     // Task/arbitrary tools never spawn teammates regardless of flags.
     { tool: 'Task', input: { run_in_background: true }, expected: false },
     { tool: 'Read', input: {}, expected: false },
@@ -162,6 +165,15 @@ describe('claudeTeamProvider', () => {
     const spawnText =
       'Spawned successfully. (This tool result is internal metadata.)\n' +
       'agent_id: wa-broadcast-safety-research@session-029c4a18\nname: wa-broadcast-safety-research';
+
+    it('reads the 2.1.3xx result, whose agent_id carries no team (teamName left to the caller)', () => {
+      const text =
+        'Spawned successfully. (This tool result is internal metadata.)\n' +
+        'agent_id: aalice-74702f52170b804a\nname: alice\nThe agent is now running.';
+      expect(
+        claudeTeamProvider.extractTeammateSpawnFromToolResult!('Agent', [{ type: 'text', text }]),
+      ).toEqual({ teammateName: 'alice', teamName: '' });
+    });
 
     it('extracts teammate name + team from an Agent spawn result (block array)', () => {
       expect(

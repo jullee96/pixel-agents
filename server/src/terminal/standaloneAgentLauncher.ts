@@ -21,6 +21,7 @@ import { restoredAgentInit } from '../agentPersistence.js';
 import type { AgentRuntime } from '../agentRuntime.js';
 import { createAgentState } from '../agentState.js';
 import type { AgentStateStore } from '../agentStateStore.js';
+import { accountEnv, currentAccount } from '../claudeAccounts.js';
 import { JSONL_POLL_INTERVAL_MS } from '../constants.js';
 import { clearContextUsage } from '../contextUsage.js';
 import { directoryAt } from '../directories.js';
@@ -52,6 +53,13 @@ export interface LaunchStandaloneAgentOptions {
    *  id, same transcript (read from its end), and the seat its agent sat in
    *  when that one is free. */
   resume?: { sessionId: string; transcript: string; seatId?: string };
+  /** Fork: the seat to take when free (a CLI switch keeps its agent's seat). */
+  seatId?: string;
+  /** Fork: the session's first message (a CLI switch's handoff). */
+  prompt?: string;
+  /** Fork: the Claude account to run on (claudeAccounts); the one picked in the office
+   *  when absent. Other CLIs ignore it. */
+  account?: string;
   cols?: number;
   rows?: number;
 }
@@ -77,6 +85,7 @@ export function launchStandaloneAgent(
   const launch = provider.buildLaunchCommand?.(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,
     resume: options.resume !== undefined,
+    prompt: options.prompt,
   });
   if (!launch) {
     console.error('[Pixel Agents] Terminal: provider.buildLaunchCommand is not implemented');
@@ -84,14 +93,19 @@ export function launchStandaloneAgent(
   }
 
   const dirs = provider.getSessionDirs?.(cwd) ?? [];
-  if (dirs.length === 0) {
+  // A CLI that names its own sessions (Codex) has no session dir to predict:
+  // its transcript is found once it is written (AgentRuntime.claimRecentSessions),
+  // and the agent's projectDir is the folder it runs in.
+  const namesOwnSessions = !!provider.recentSessions;
+  if (dirs.length === 0 && !namesOwnSessions) {
     console.error('[Pixel Agents] Terminal: provider returned no session dirs');
     return null;
   }
   // A resumed session's transcript is wherever the CLI filed it (under the
   // Directory's resolved path, when it was reached through a symlink).
-  const jsonlFile = options.resume?.transcript ?? path.join(dirs[0], `${sessionId}.jsonl`);
-  const projectDir = path.dirname(jsonlFile);
+  const jsonlFile =
+    options.resume?.transcript ?? (dirs[0] ? path.join(dirs[0], `${sessionId}.jsonl`) : '');
+  const projectDir = namesOwnSessions ? cwd : path.dirname(jsonlFile);
 
   const id = store.nextAgentId.current++;
 
@@ -113,7 +127,8 @@ export function launchStandaloneAgent(
     // for a cwd that is no Directory at all.
     directoryName: directory?.name ?? directoryNameFor(cwd),
     providerId: provider.id,
-    seatId: options.resume?.seatId,
+    sessionSince: namesOwnSessions ? Date.now() : undefined,
+    seatId: options.resume?.seatId ?? options.seatId,
   });
   if (options.resume) {
     // Its history is the past: replaying it would resurrect finished tools.
@@ -138,7 +153,11 @@ export function launchStandaloneAgent(
       cwd,
       // The locale too (terminalEnv), here as well as in the PTY: a PTY host
       // started by an older server spawns with the env it is handed.
-      env: terminalEnv({ ...inheritedEnv(provider), ...launch.env }),
+      env: terminalEnv({
+        ...inheritedEnv(provider),
+        ...launch.env,
+        ...(provider.id === 'claude' ? accountEnv(options.account ?? currentAccount()) : {}),
+      }),
       cols: options.cols,
       rows: options.rows,
     });
@@ -151,8 +170,9 @@ export function launchStandaloneAgent(
 
   admitTerminalAgent(deps, agent, session);
   // A fresh session starts with an empty context: a full gauge from the spawn on.
-  // A resumed one keeps its gauge, read from its transcript.
-  if (!options.resume) clearContextUsage(id, store);
+  // A resumed one keeps its gauge, read from its transcript. (No gauge for a
+  // CLI read through parseTranscriptLine: nothing would ever move it.)
+  if (!options.resume && !namesOwnSessions) clearContextUsage(id, store);
   runtime.activeAgentId.current = id;
   store.persist();
 
@@ -196,7 +216,7 @@ export function reattachTerminalAgents(deps: LaunchStandaloneAgentDeps): number[
     const agent = createAgentState({
       ...restoredAgentInit(relocatedRecord(deps.provider, record)),
       isExternal: false,
-      providerId: deps.provider.id,
+      providerId: record.providerId ?? deps.provider.id,
     });
     try {
       agent.fileOffset = fs.statSync(agent.jsonlFile).size;
@@ -222,7 +242,8 @@ export function reattachTerminalAgents(deps: LaunchStandaloneAgentDeps): number[
  * is its own. Returns the record itself when nothing moved.
  */
 function relocatedRecord(provider: HookProvider, record: PersistedAgent): PersistedAgent {
-  if (fs.existsSync(record.jsonlFile)) return record;
+  // No transcript yet (a CLI that names its own sessions): nothing to relocate.
+  if (!record.jsonlFile || fs.existsSync(record.jsonlFile)) return record;
   const name = path.basename(record.jsonlFile);
   for (const root of provider.getAllSessionRoots?.() ?? []) {
     let dirs: string[];
@@ -294,7 +315,8 @@ function startJsonlPoll(deps: LaunchStandaloneAgentDeps, id: number, agent: Agen
     pollCount++;
     try {
       if (!fs.existsSync(agent.jsonlFile)) {
-        if (pollCount === 10) {
+        // A CLI that names its own sessions writes one only at its first prompt.
+        if (pollCount === 10 && agent.jsonlFile) {
           console.warn(
             `[Pixel Agents] Terminal: Agent ${id} - JSONL not found after 10s. Expected: ${agent.jsonlFile}`,
           );

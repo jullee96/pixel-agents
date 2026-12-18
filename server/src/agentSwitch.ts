@@ -1,0 +1,322 @@
+/**
+ * An agent's CLI switched (fork feature): Claude Code ↔ Codex in the same folder, seat,
+ * character, role and nickname. A conversation can't move between CLIs, so the other one
+ * starts with a handoff of the recent conversation (~/.pixel-agents/handoffs/) as its first
+ * message, and switching back resumes the session it left there. The sessions are paired in
+ * ~/.pixel-agents/agent-switches.json, under each one's id.
+ */
+
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+import type { ChatMessage } from '../../core/src/messages.js';
+import type { HookProvider } from '../../core/src/provider.js';
+import { processCwd } from './agentFiles.js';
+import { nicknameOf, roleOf, saveNickname, saveRole } from './agentRoles.js';
+import type { AgentRuntime } from './agentRuntime.js';
+import type { AgentStateStore } from './agentStateStore.js';
+import { readChat } from './chatTranscript.js';
+import { accountOfPid } from './claudeAccounts.js';
+import { PIXEL_AGENTS_DIR } from './constants.js';
+import { writeJsonAtomic } from './jsonFileWatcher.js';
+import { launchProviderById } from './providers/index.js';
+import { launchStandaloneAgent } from './terminal/standaloneAgentLauncher.js';
+import type { TerminalSessions } from './terminal/terminalSessions.js';
+import type { AgentState } from './types.js';
+
+const HANDOFF_MESSAGES = 80;
+const HANDOFF_LINE_CHARS = 300;
+/** How long a CLI that names its own sessions (Codex) may take to write its first. */
+const SESSION_WAIT_MS = 120_000;
+
+interface SessionRef {
+  sessionId: string;
+  transcript: string;
+}
+/** One session's counterparts on each CLI (its own included), by provider id. */
+type Pair = Record<string, SessionRef>;
+
+/** Functions, not constants: tests mock os.homedir after this module loads. */
+const pixelDir = () => path.join(os.homedir(), PIXEL_AGENTS_DIR);
+const pairsFile = () => path.join(pixelDir(), 'agent-switches.json');
+
+function readPairs(): Record<string, Pair> {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(pairsFile(), 'utf-8'));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, Pair>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The sessions paired with this one ({} = none yet). */
+export function pairOf(sessionId: string): Pair {
+  return { ...readPairs()[sessionId] };
+}
+
+/** Pair every session in `pair` with the others. */
+export function savePair(pair: Pair): void {
+  const all = readPairs();
+  for (const ref of Object.values(pair)) all[ref.sessionId] = pair;
+  writeJsonAtomic(pairsFile(), all);
+}
+
+/** The recent conversation as Markdown, for the next CLI to read. */
+export function handoffMarkdown(
+  messages: ChatMessage[],
+  from: string,
+  cwd: string,
+  transcript: string,
+): string {
+  const lines = [`# 인수인계: ${from} 세션`, '', `- 폴더: ${cwd}`];
+  if (transcript) lines.push(`- 원래 대화 기록: ${transcript}`);
+  lines.push('', '## 최근 대화', '');
+  for (const m of messages.filter((x) => x.role !== 'thinking').slice(-HANDOFF_MESSAGES)) {
+    if (m.role === 'tool') {
+      lines.push(`- ${m.text.replace(/\s+/g, ' ').slice(0, HANDOFF_LINE_CHARS)}`);
+      continue;
+    }
+    const who =
+      m.role === 'user'
+        ? '사용자'
+        : m.role === 'peer'
+          ? `동료 ${m.from ?? ''}`.trim()
+          : m.role === 'summary'
+            ? '요약'
+            : '에이전트';
+    lines.push('', `### ${who}${m.timestamp ? ` (${m.timestamp})` : ''}`, '', m.text.trim(), '');
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+function handoffPrompt(o: {
+  file: string;
+  from: string;
+  back: boolean;
+  role: string;
+  nickname: string;
+  readClaudeMd: boolean;
+}): string {
+  const parts = [
+    o.back
+      ? `${o.from}(으)로 잠시 바꿔 일하다 돌아왔어. 그 사이 대화 기록이 ${o.file} 에 있어.`
+      : `${o.from}에서 하던 일을 이어받아 줘. 지금까지의 대화 기록이 ${o.file} 에 있어.`,
+  ];
+  if (o.nickname) parts.push(`너의 이름은 "${o.nickname}"이야.`);
+  if (o.role) parts.push(`역할은 "${o.role}"이야.`);
+  if (o.readClaudeMd) parts.push('이 폴더의 CLAUDE.md 지침도 따라 줘.');
+  parts.push('기록을 읽고 지금 상황을 짧게 정리한 뒤 다음 지시를 기다려 줘.');
+  return parts.join(' ');
+}
+
+/** Once the agent's session has its own id: at once, or (a CLI that names its own
+ *  sessions) when its first transcript is claimed. */
+function whenSessionKnown(
+  store: AgentStateStore,
+  id: number,
+  then: (agent: AgentState) => void,
+): void {
+  const ready = () => {
+    const a = store.get(id);
+    return a?.jsonlFile ? a : undefined;
+  };
+  const now = ready();
+  if (now) return then(now);
+  const started = Date.now();
+  const timer = setInterval(() => {
+    const a = ready();
+    if (!a && store.has(id) && Date.now() - started < SESSION_WAIT_MS) return;
+    clearInterval(timer);
+    if (a) then(a);
+  }, 1000);
+  timer.unref?.();
+}
+
+export interface SwitchDeps {
+  store: AgentStateStore;
+  runtime: AgentRuntime;
+  ptyManager: TerminalSessions;
+  bypassPermissions: boolean;
+  /** The seat the agent sits in, for the next one to take. */
+  seatId?: string;
+}
+
+/**
+ * Run the agent on `to` instead: close its terminal, start `to` in its place. The new
+ * agent's id, or null when this agent can't switch (no terminal of its own, a Teammate,
+ * already on `to`, its folder unknown).
+ */
+export function switchAgentProvider(
+  deps: SwitchDeps,
+  agentId: number,
+  to: HookProvider,
+): number | null {
+  const { store, runtime, ptyManager } = deps;
+  const agent = store.get(agentId);
+  const session = ptyManager.get(agentId);
+  if (!agent || !session || agent.agentName || agent.leadAgentId !== undefined) return null;
+  const from = launchProviderById(agent.providerId);
+  if (from.id === to.id || !ptyManager.isAvailable() || !to.buildLaunchCommand) return null;
+  const cwd = processCwd(session.pid) ?? (from.recentSessions ? agent.projectDir : undefined);
+  if (!cwd) {
+    console.error(`[Pixel Agents] Switch: Agent ${agentId} - its folder is unknown`);
+    return null;
+  }
+
+  const role = roleOf(agent);
+  const nickname = nicknameOf(agent, from);
+  const pair = pairOf(agent.sessionId);
+  if (agent.jsonlFile) pair[from.id] = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
+  const back = pair[to.id] && fs.existsSync(pair[to.id].transcript) ? pair[to.id] : undefined;
+
+  const file = path.join(
+    pixelDir(),
+    'handoffs',
+    `${new Date().toISOString().replace(/[:.]/g, '-')}-${agent.sessionId.slice(0, 8)}.md`,
+  );
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const messages = agent.jsonlFile ? readChat(agent.jsonlFile).messages : [];
+  fs.writeFileSync(file, handoffMarkdown(messages, from.displayName, cwd, agent.jsonlFile));
+  const readClaudeMd =
+    to.id === 'codex' &&
+    fs.existsSync(path.join(cwd, 'CLAUDE.md')) &&
+    !fs.existsSync(path.join(cwd, 'AGENTS.md'));
+
+  // Closed first, so the seat is free for the next one.
+  ptyManager.dispose(agentId);
+  runtime.closeAgent(agentId);
+  const id = launchStandaloneAgent(
+    { store, runtime, ptyManager, provider: to },
+    {
+      directoryPath: cwd,
+      bypassPermissions: deps.bypassPermissions,
+      palette: agent.palette,
+      seatId: deps.seatId,
+      resume: back && { ...back, seatId: deps.seatId },
+      prompt: handoffPrompt({
+        file,
+        from: from.displayName,
+        back: !!back,
+        role,
+        nickname,
+        readClaudeMd,
+      }),
+    },
+  );
+  if (id === null) {
+    console.error(`[Pixel Agents] Switch: Agent ${agentId} - ${to.displayName} did not start`);
+    return null;
+  }
+  console.log(`[Pixel Agents] Switch: Agent ${agentId} -> Agent ${id} on ${to.displayName}`);
+  // Shown now; kept once the session has its id (a CLI that names its own has none yet).
+  if (role) store.broadcast({ type: 'agentRole', id, role });
+  if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
+  // ponytail: a resumed Codex that files a new rollout keeps the old id here, so the next
+  // switch away starts fresh instead of resuming; re-pair on its claim if that bites.
+  whenSessionKnown(store, id, (next) => {
+    if (role) saveRole(next, role);
+    if (nickname) saveNickname(next, nickname);
+    savePair({ ...pair, [to.id]: { sessionId: next.sessionId, transcript: next.jsonlFile } });
+  });
+  return id;
+}
+
+/**
+ * Fork: move a Claude agent to another account (claudeAccounts): close its terminal and
+ * resume the same session on that account, in the same folder, seat and character (its
+ * role and nickname follow the session). The new agent's id, or null when it can't move
+ * (no terminal of its own, a Teammate, not Claude, already there, its folder unknown).
+ */
+export function switchAgentAccount(
+  deps: SwitchDeps,
+  agentId: number,
+  accountId: string,
+): number | null {
+  const { store, runtime, ptyManager } = deps;
+  const agent = store.get(agentId);
+  const session = ptyManager.get(agentId);
+  if (!agent || !session || agent.agentName || agent.leadAgentId !== undefined) return null;
+  const claude = launchProviderById(agent.providerId);
+  if (claude.id !== 'claude' || accountOfPid(session.pid) === accountId) return null;
+  const cwd = processCwd(session.pid);
+  if (!cwd || !agent.jsonlFile || !fs.existsSync(agent.jsonlFile)) {
+    console.error(`[Pixel Agents] Account: Agent ${agentId} - its session can't be resumed`);
+    return null;
+  }
+  const role = roleOf(agent);
+  const nickname = nicknameOf(agent, claude);
+  ptyManager.dispose(agentId);
+  runtime.closeAgent(agentId);
+  const id = launchStandaloneAgent(
+    { store, runtime, ptyManager, provider: claude },
+    {
+      directoryPath: cwd,
+      bypassPermissions: deps.bypassPermissions,
+      palette: agent.palette,
+      account: accountId,
+      resume: { sessionId: agent.sessionId, transcript: agent.jsonlFile, seatId: deps.seatId },
+    },
+  );
+  if (id === null) return null;
+  console.log(`[Pixel Agents] Account: Agent ${agentId} -> Agent ${id} on account ${accountId}`);
+  if (role) store.broadcast({ type: 'agentRole', id, role });
+  if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
+  return id;
+}
+
+/** Fork: mid-turn, or a Lead whose Teammates (they run in its process) are — moving it now
+ *  would cut that work off. */
+export function agentBusy(
+  agents: Iterable<[number, AgentState]>,
+  id: number,
+  agent: AgentState,
+): boolean {
+  const busy = (a: AgentState) => !!a.turnActive || a.activeToolIds.size > 0 || a.permissionSent;
+  if (busy(agent)) return true;
+  for (const [, a] of agents) if (a.leadAgentId === id && busy(a)) return true;
+  return false;
+}
+
+/** Agents still to move to the account chosen last (id -> account), once their turn ends. */
+const pendingAccount = new Map<number, string>();
+let pendingTimer: ReturnType<typeof setInterval> | undefined;
+
+/**
+ * Fork: the office's account chip moves every Claude agent with a terminal of its own to
+ * `accountId` (Teammates go with their Lead). Idle agents switch now; a busy one (mid-turn,
+ * or a Lead whose Teammates are working) waits and is moved by the 5 s poll once it goes idle.
+ */
+export function switchAllToAccount(
+  deps: Omit<SwitchDeps, 'seatId'>,
+  seatOf: (agentId: number) => string | undefined,
+  accountId: string,
+): void {
+  pendingAccount.clear();
+  for (const [id, agent] of deps.store.entries()) {
+    const pid = deps.ptyManager.get(id)?.pid;
+    if (!pid || agent.providerId !== 'claude' || agent.agentName) continue;
+    if (agent.leadAgentId === undefined && accountOfPid(pid) !== accountId) {
+      pendingAccount.set(id, accountId);
+    }
+  }
+  const flush = () => {
+    for (const [id, account] of pendingAccount) {
+      const agent = deps.store.get(id);
+      if (!agent || !deps.ptyManager.get(id)) {
+        pendingAccount.delete(id);
+        continue;
+      }
+      if (agentBusy(deps.store.entries(), id, agent)) continue;
+      pendingAccount.delete(id);
+      switchAgentAccount({ ...deps, seatId: seatOf(id) }, id, account);
+    }
+    if (pendingAccount.size === 0 && pendingTimer) {
+      clearInterval(pendingTimer);
+      pendingTimer = undefined;
+    }
+  };
+  flush();
+  // ponytail: a 5 s poll for the turn's end; hook the agent's status change if it lags.
+  if (pendingAccount.size > 0 && !pendingTimer) pendingTimer = setInterval(flush, 5000);
+}

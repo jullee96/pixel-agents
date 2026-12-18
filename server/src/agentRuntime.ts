@@ -17,11 +17,17 @@ import { isPersistedSpawnChild, restoredAgentInit } from './agentPersistence.js'
 import { createAgentState } from './agentState.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { pausedSpawnFate } from './backgroundSpawns.js';
-import { PAUSED_SPAWN_CHECK_INTERVAL_MS } from './constants.js';
+import {
+  EXTERNAL_ACTIVE_THRESHOLD_MS,
+  JSONL_POLL_INTERVAL_MS,
+  PAUSED_SPAWN_CHECK_INTERVAL_MS,
+} from './constants.js';
+import { directoryAt } from './directories.js';
 import { DismissalTracker } from './dismissalTracker.js';
 import {
   adoptExternalSessionFromHook,
   ensureProjectScan,
+  initialReadOffset,
   isTrackedProjectDir,
   reassignAgentToFile,
   scanForBackgroundAgentFiles,
@@ -39,8 +45,9 @@ import {
 } from './fileWatcher.js';
 import type { HookEvent } from './hookEventHandler.js';
 import { HookEventHandler } from './hookEventHandler.js';
+import { directoryNameFor, hostDirectory } from './hostDirectory.js';
 import { assignPaletteIfNeeded } from './paletteAssigner.js';
-import { PathSet, pathsMatch } from './pathKey.js';
+import { PathSet, pathsMatch, sameDirectory } from './pathKey.js';
 import { SessionRouter } from './sessionRouter.js';
 import { SubagentWatch } from './subagentWatch.js';
 import { cancelPermissionTimer, cancelWaitingTimer } from './timerManager.js';
@@ -49,9 +56,13 @@ import {
   setBackgroundAgentCompletedCallback,
   setBackgroundAgentDetectedCallback,
   setHookProvider,
+  setLineProviders,
   setTeamSwitchCallback,
 } from './transcriptParser.js';
 import type { AgentState } from './types.js';
+
+/** How much earlier than a launch (clock rounding) its session may say it started. */
+const LAUNCHED_SESSION_SLACK_MS = 5_000;
 
 /** Callbacks that adapters register for platform-specific behavior. */
 export interface RuntimeLifecycleCallbacks {
@@ -78,6 +89,7 @@ export class AgentRuntime {
   private externalScanTimer: ReturnType<typeof setInterval> | null = null;
   private staleCheckTimer: ReturnType<typeof setInterval> | null = null;
   private pausedSpawnTimer: ReturnType<typeof setInterval> | null = null;
+  private recentSessionsTimer: ReturnType<typeof setInterval> | null = null;
 
   // Configuration refs (mutable, shared with scanners)
   readonly watchAllSessions = { current: false };
@@ -93,10 +105,15 @@ export class AgentRuntime {
   constructor(
     private readonly store: AgentStateStore,
     private readonly provider: HookProvider,
+    /** Providers besides `provider` whose agents this runtime runs (Codex):
+     *  their hook events, their transcripts (parseTranscriptLine) and their
+     *  sessions (recentSessions). */
+    private readonly otherProviders: readonly HookProvider[] = [],
   ) {
     // Wire module-level dependencies
     setDismissalTracker(this.dismissalTracker);
     setHookProvider(provider);
+    setLineProviders(otherProviders);
     setFileWatcherHookProvider(provider);
     this.subagentWatch = new SubagentWatch(store);
     setSubagentWatch(this.subagentWatch);
@@ -160,6 +177,7 @@ export class AgentRuntime {
       provider,
       new SessionRouter(),
       this.watchAllSessions,
+      otherProviders,
     );
 
     // Wire hook lifecycle callbacks to shared agent operations
@@ -467,6 +485,90 @@ export class AgentRuntime {
       this.watchAllSessions,
       this.hooksEnabled,
     );
+    if (this.otherProviders.some((p) => p.recentSessions)) {
+      this.recentSessionsTimer = setInterval(
+        () => this.claimRecentSessions(),
+        JSONL_POLL_INTERVAL_MS,
+      );
+    }
+  }
+
+  /**
+   * New sessions of the providers that name their own (Codex), found by
+   * folder. Each goes to the agent the office launched in its folder whose
+   * session (or launch) is the latest before it started: its first prompt
+   * after the launch, or a /new in its terminal. Any other is adopted as an
+   * external agent while it runs in one of the office's Directories, or
+   * anywhere with Watch All Sessions on.
+   *
+   * ponytail: two launched agents in one folder that start sessions at the
+   * same moment can swap them; a process-to-transcript link (an agent id the
+   * hook carries) would make it exact.
+   */
+  claimRecentSessions(): void {
+    for (const provider of this.otherProviders) {
+      for (const session of provider.recentSessions?.(EXTERNAL_ACTIVE_THRESHOLD_MS) ?? []) {
+        const file = session.transcriptPath;
+        if (this.knownJsonlFiles.has(file) || this.dismissalTracker.isDismissed(file)) continue;
+        const agents = [...this.store.values()];
+        if (agents.some((a) => pathsMatch(a.jsonlFile, file))) continue;
+        let owner: AgentState | undefined;
+        for (const a of agents) {
+          if (a.isExternal || a.providerId !== provider.id || a.sessionSince === undefined)
+            continue;
+          if (a.sessionSince > session.startedAt + LAUNCHED_SESSION_SLACK_MS) continue;
+          if (!sameDirectory(a.projectDir, session.cwd)) continue;
+          if (!owner || a.sessionSince > owner.sessionSince!) owner = a;
+        }
+        if (owner) {
+          // Its transcript poll (standaloneAgentLauncher) or its running watch reads it from the start.
+          this.knownJsonlFiles.add(file);
+          this.unregisterAgent(owner.sessionId);
+          owner.sessionId = session.sessionId;
+          owner.jsonlFile = file;
+          owner.fileOffset = 0;
+          owner.lineBuffer = '';
+          owner.sessionSince = session.startedAt;
+          this.registerAgent(owner.sessionId, owner.id);
+          this.store.persist();
+          console.log(
+            `[Pixel Agents] Agent ${owner.id} - ${provider.displayName} session ${path.basename(file)}`,
+          );
+          continue;
+        }
+        const directory = directoryAt(session.cwd, [hostDirectory()]);
+        if (!directory && !this.watchAllSessions.current) continue;
+        this.knownJsonlFiles.add(file);
+        const id = this.store.nextAgentId.current++;
+        const agent = createAgentState({
+          id,
+          sessionId: session.sessionId,
+          isExternal: true,
+          projectDir: session.cwd,
+          jsonlFile: file,
+          fileOffset: initialReadOffset(file),
+          lastDataAt: Date.now(),
+          directoryName: directory?.name ?? directoryNameFor(session.cwd),
+          providerId: provider.id,
+        });
+        assignPaletteIfNeeded(agent, this.store, { directory });
+        this.store.set(id, agent);
+        this.store.persist();
+        console.log(
+          `[Pixel Agents] Watcher: detected external ${provider.displayName} session ${path.basename(file)}`,
+        );
+        startFileWatching(
+          id,
+          file,
+          this.store,
+          this.fileWatchers,
+          this.pollingTimers,
+          this.waitingTimers,
+          this.permissionTimers,
+        );
+        this.registerAgent(agent.sessionId, id);
+      }
+    }
   }
 
   /** Start stale external agent check (removes agents whose JSONL files are deleted). */
@@ -530,6 +632,7 @@ export class AgentRuntime {
     if (persisted.length === 0) return;
 
     let maxId = 0;
+    const restored: AgentState[] = [];
 
     for (const p of persisted) {
       if (!p.isExternal) continue;
@@ -550,6 +653,7 @@ export class AgentRuntime {
       assignPaletteIfNeeded(agent, this.store);
       this.store.set(p.id, agent);
       this.knownJsonlFiles.add(p.jsonlFile);
+      restored.push(agent);
 
       try {
         const stat = fs.statSync(p.jsonlFile);
@@ -577,6 +681,28 @@ export class AgentRuntime {
 
     if (maxId >= this.store.nextAgentId.current) {
       this.store.nextAgentId.current = maxId + 1;
+    }
+
+    // Fork: in-process teammates are not persisted (derived state), and the only
+    // scan that finds them runs when a new one spawns, so a restart lost a
+    // running team. Re-adopt each restored lead's teammates once here.
+    for (const lead of restored) {
+      if (lead.leadAgentId !== undefined || !lead.projectDir) continue;
+      scanForTeammateFiles(
+        lead.projectDir,
+        lead.sessionId,
+        lead.id,
+        this.store.nextAgentId,
+        this.store,
+        this.fileWatchers,
+        this.pollingTimers,
+        this.waitingTimers,
+        this.permissionTimers,
+        () => this.store.persist(),
+        undefined,
+        (t) => t.inProcessTeammate === true,
+      );
+      if ([...this.store.values()].some((a) => a.leadAgentId === lead.id)) lead.isTeamLead = true;
     }
 
     this.store.persist();
@@ -617,6 +743,10 @@ export class AgentRuntime {
     if (this.pausedSpawnTimer) {
       clearInterval(this.pausedSpawnTimer);
       this.pausedSpawnTimer = null;
+    }
+    if (this.recentSessionsTimer) {
+      clearInterval(this.recentSessionsTimer);
+      this.recentSessionsTimer = null;
     }
 
     for (const id of this.store.keys()) this.stopWatching(id);

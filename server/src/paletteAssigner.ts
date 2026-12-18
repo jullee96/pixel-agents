@@ -7,6 +7,7 @@
 
 import type { Directory } from '../../core/src/messages.js';
 import { chooseLook } from '../../core/src/paletteUtils.js';
+import { pickedLook } from './agentLooks.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { getCharacterProfiles } from './characterProfilesStore.js';
 import { readConfig } from './configPersistence.js';
@@ -63,7 +64,8 @@ export function assignPaletteIfNeeded(
   const look = chooseLook({
     paletteCount: getPaletteCount(),
     worn: [...store.values()].filter((existing) => existing.id !== agent.id),
-    picked: launch.picked,
+    // Fork: else the character the user dressed it in before (a re-adopted teammate).
+    picked: launch.picked ?? pickedLook(agent),
     directory: launch.directory,
     reserved: directoryDefaults(),
   });

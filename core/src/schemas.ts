@@ -20,6 +20,8 @@ export interface PersistedAgent {
   jsonlFile: string;
   projectDir: string;
   directoryName?: string;
+  /** The HookProvider whose CLI runs the session (absent = claude). */
+  providerId?: string;
   /** Pre-Directory spelling of `directoryName`, written by releases up to
    *  v1.4.x. Read as a fallback on restore; never written. */
   folderName?: string;

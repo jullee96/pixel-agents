@@ -75,6 +75,12 @@ export interface TeamProvider {
     taskId?: string;
     description?: string;
     name?: string;
+    /** The role (agent definition) a named spawn runs — fork: the office keeps one
+     *  character per role, so "backend-advisory" takes over "backend". */
+    role?: string;
+    /** An in-process teammate of an agent team (fork addition; Claude: sidecar
+     *  `taskKind: "in_process_teammate"`), as opposed to a one-off background agent. */
+    inProcessTeammate?: boolean;
   }>;
 
   /** Detect a teammate spawn from a completed spawn-tool result on the LEAD's
@@ -83,7 +89,8 @@ export interface TeamProvider {
    *  result (Claude: `agent_id: <name>@<team>` in the Agent tool_result).
    *  Returns the spawned teammate's identity, or null when the result is not a
    *  teammate spawn. `resultContent` is the raw tool_result content (string or
-   *  content-block array). */
+   *  content-block array). `teamName` is '' when the result does not say (the
+   *  caller then uses the session's implicit team). */
   extractTeammateSpawnFromToolResult?(
     toolName: string,
     resultContent: unknown,

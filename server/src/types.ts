@@ -42,6 +42,11 @@ export interface AgentState {
   hooksOnly?: boolean;
   /** Provider that created this agent (defaults to 'claude') */
   providerId?: string;
+  /** For a CLI that names its own sessions (HookProvider.recentSessions), an
+   *  agent the office launched: when the session it watches started (its
+   *  launch, until its first one lands). A later session in its folder is its
+   *  next one (AgentRuntime.claimRecentSessions). */
+  sessionSince?: number;
   /** Set when SessionEnd(reason=clear) fires; cleared when SessionStart(source=clear) reassigns */
   pendingClear?: boolean;
   /** Hook-generated tool ID for PreToolUse/PostToolUse correlation */

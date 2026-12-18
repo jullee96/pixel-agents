@@ -20,11 +20,23 @@ import { CONVERSATION_TITLE_MAX_CHARS, CONVERSATION_TITLE_SCAN_BYTES } from './c
  * window's edge fails to parse and is skipped.
  */
 export function conversationTitle(transcriptPath: string): string | undefined {
+  const t = transcriptTitles(transcriptPath);
+  const title = t.custom ?? t.ai ?? t.prompt;
+  return title ? clip(title) : undefined;
+}
+
+/** Only the user's /rename of the session (fork: an agent's default nickname). */
+export function sessionName(transcriptPath: string): string | undefined {
+  const custom = transcriptTitles(transcriptPath).custom;
+  return custom ? clip(custom) : undefined;
+}
+
+function transcriptTitles(transcriptPath: string): Titles {
   let fd: number;
   try {
     fd = fs.openSync(transcriptPath, 'r');
   } catch {
-    return undefined;
+    return {};
   }
   try {
     const size = fs.fstatSync(fd).size;
@@ -34,10 +46,13 @@ export function conversationTitle(transcriptPath: string): string | undefined {
       late.custom === undefined && size > CONVERSATION_TITLE_SCAN_BYTES
         ? titlesIn(readChunk(fd, 0, CONVERSATION_TITLE_SCAN_BYTES))
         : {};
-    const title = late.custom ?? early.custom ?? late.ai ?? early.ai ?? late.prompt ?? early.prompt;
-    return title ? clip(title) : undefined;
+    return {
+      custom: late.custom ?? early.custom,
+      ai: late.ai ?? early.ai,
+      prompt: late.prompt ?? early.prompt,
+    };
   } catch {
-    return undefined;
+    return {};
   } finally {
     fs.closeSync(fd);
   }

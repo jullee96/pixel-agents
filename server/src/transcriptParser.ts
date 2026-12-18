@@ -1,6 +1,7 @@
 const debug = process.env.PIXEL_AGENTS_DEBUG !== '0';
 
-import type { HookProvider } from '../../core/src/provider.js';
+import type { AgentEvent, HookProvider } from '../../core/src/provider.js';
+import { nicknameOf } from './agentRoles.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { launchSpawn, readCompletionNotices } from './backgroundSpawns.js';
 import { TEXT_IDLE_DELAY_MS, TOOL_DONE_DELAY_MS } from './constants.js';
@@ -42,6 +43,98 @@ export function setHookProvider(provider: HookProvider): void {
  *  (fileWatcher seeds context gauges before any line has been read). */
 export function getHookProvider(): HookProvider | null {
   return hookProvider;
+}
+
+/** Providers whose transcripts are read through their own parseTranscriptLine
+ *  (Codex), by id: an agent with one of these providerIds is read that way. */
+const lineProviders = new Map<string, HookProvider>();
+
+export function setLineProviders(providers: readonly HookProvider[]): void {
+  lineProviders.clear();
+  for (const p of providers) if (p.parseTranscriptLine) lineProviders.set(p.id, p);
+}
+
+/**
+ * Apply one AgentEvent read from a provider's own transcript: the same
+ * broadcasts the Claude reading below makes, minus teams and sub-agents. The
+ * transcript is the whole story here (tool start/end by call id, turn start
+ * and end), so no heuristic timers run; hooks only add the permission bubble,
+ * which a finished tool or a turn's end takes down again.
+ */
+function applyTranscriptEvent(
+  agentId: number,
+  agent: AgentState,
+  event: AgentEvent | null,
+  provider: HookProvider,
+  agents: AgentStateStore,
+  waitingTimers: Map<number, ReturnType<typeof setTimeout>>,
+  permissionTimers: Map<number, ReturnType<typeof setTimeout>>,
+): void {
+  switch (event?.kind) {
+    case 'turnStart':
+      // A prompt sent mid-turn (steering) is not a new turn.
+      if (agent.turnActive) return;
+      cancelWaitingTimer(agentId, waitingTimers);
+      clearAgentActivity(agent, agentId, agents, permissionTimers);
+      agent.hadToolsInTurn = false;
+      return;
+    case 'toolStart': {
+      const status = provider.formatToolStatus(event.toolName, event.input);
+      cancelWaitingTimer(agentId, waitingTimers);
+      agent.isWaiting = false;
+      agent.turnActive = true;
+      agent.hadToolsInTurn = true;
+      agent.activeToolIds.add(event.toolId);
+      agent.activeToolStatuses.set(event.toolId, status);
+      agent.activeToolNames.set(event.toolId, event.toolName);
+      agents.broadcast({ type: 'agentStatus', id: agentId, status: 'active' });
+      agents.broadcast({
+        type: 'agentToolStart',
+        id: agentId,
+        toolId: event.toolId,
+        status,
+        toolName: event.toolName,
+        permissionActive: agent.permissionSent,
+      });
+      return;
+    }
+    case 'toolEnd': {
+      const toolId = event.toolId;
+      if (!agent.activeToolIds.delete(toolId)) return;
+      agent.activeToolStatuses.delete(toolId);
+      agent.activeToolNames.delete(toolId);
+      // The approval it waited on was answered.
+      if (agent.permissionSent) {
+        agent.permissionSent = false;
+        agents.broadcast({ type: 'agentToolPermissionClear', id: agentId });
+      }
+      setTimeout(
+        () => agents.broadcast({ type: 'agentToolDone', id: agentId, toolId }),
+        TOOL_DONE_DELAY_MS,
+      );
+      return;
+    }
+    case 'turnEnd':
+      // Already told (a hook got there first): once is enough, it chimes.
+      if (agent.isWaiting) return;
+      cancelWaitingTimer(agentId, waitingTimers);
+      cancelPermissionTimer(agentId, permissionTimers);
+      agent.activeToolIds.clear();
+      agent.activeToolStatuses.clear();
+      agent.activeToolNames.clear();
+      agent.isWaiting = true;
+      agent.turnActive = false;
+      agent.permissionSent = false;
+      agent.hadToolsInTurn = false;
+      agents.broadcast({ type: 'agentToolsClear', id: agentId });
+      agents.broadcast({
+        type: 'agentStatus',
+        id: agentId,
+        status: 'waiting',
+        awaitingInput: event.awaitingInput === true,
+      });
+      return;
+  }
 }
 
 /** Called when a lead's tool_result reports an async agent launch. The host
@@ -127,6 +220,20 @@ export function processTranscriptLine(
   if (!agent) return;
   agent.lastDataAt = Date.now();
   agent.linesProcessed++;
+  const lineProvider = agent.providerId ? lineProviders.get(agent.providerId) : undefined;
+  if (lineProvider?.parseTranscriptLine) {
+    const event = lineProvider.parseTranscriptLine(line);
+    applyTranscriptEvent(
+      agentId,
+      agent,
+      event,
+      lineProvider,
+      agents,
+      waitingTimers,
+      permissionTimers,
+    );
+    return;
+  }
   try {
     const record = JSON.parse(line);
     // Background agents' completion notices, as the provider reads them.
@@ -305,12 +412,18 @@ export function processTranscriptLine(
               // signal). Marks the agent as lead so teammate discovery engages,
               // then falls through to normal tool-done handling -- the teammate
               // character replaces the transient Subtask one.
-              const teammateSpawn = completedToolName
+              const spawned = completedToolName
                 ? hookProvider?.team?.extractTeammateSpawnFromToolResult?.(
                     completedToolName,
                     block.content,
                   )
                 : null;
+              // A result that names no team (Claude Code 2.1.3xx): the session's
+              // implicit team, which Claude names session-<first 8 of its id>.
+              const teammateSpawn =
+                spawned && !spawned.teamName
+                  ? { ...spawned, teamName: `session-${agent.sessionId.slice(0, 8)}` }
+                  : spawned;
               if (
                 teammateSpawn &&
                 !agent.teamNameFromTags &&
@@ -527,6 +640,10 @@ export function processTranscriptLine(
           awaitingInput: false,
         });
       }
+    } else if (record.type === 'custom-title') {
+      // Fork: a /rename names the session: its agent's nickname, unless the user gave one.
+      const nickname = nicknameOf(agent, hookProvider);
+      agents.broadcast({ type: 'agentNickname', id: agentId, nickname });
     } else if (record.type && !agent.seenUnknownRecordTypes.has(record.type)) {
       // Log first occurrence of unrecognized record types to help diagnose issues
       // where Claude Code changes JSONL format. Known types we intentionally skip:

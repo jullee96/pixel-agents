@@ -12,6 +12,7 @@ import * as path from 'path';
 
 import { AgentRuntime } from './agentRuntime.js';
 import { AgentStateStore } from './agentStateStore.js';
+import { switchAllToAccount } from './agentSwitch.js';
 import {
   buildAssetCache,
   loadAllFurniture,
@@ -19,6 +20,7 @@ import {
   loadExternalCharacters,
 } from './assetReload.js';
 import { getCharacterProfiles, watchCharacterProfiles } from './characterProfilesPersistence.js';
+import { claudeAccountsMessage, setCurrentAccount } from './claudeAccounts.js';
 import type { AssetCache, ReloadAssetsSideEffect } from './clientMessageHandler.js';
 import {
   getHooksConsent,
@@ -36,6 +38,7 @@ import {
 import { FileStateAdapter } from './fileStateAdapter.js';
 import {
   claudeProvider,
+  codexProvider,
   copyHookScript,
   hookProviderById,
   hookProviders,
@@ -50,6 +53,7 @@ import { PtySessionManager } from './terminal/ptySessionManager.js';
 import { RemotePtySessions, startPtyHostProcess } from './terminal/remotePtySessions.js';
 import { reattachTerminalAgents } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
+import { limitFallbackAccount, startClaudeUsagePoll } from './usageLimits.js';
 import { isLoopbackHost, normalizeHostname } from './wsAuth.js';
 
 // ── Argument parsing ──────────────────────────────────────────
@@ -309,6 +313,9 @@ async function main(): Promise<void> {
     store,
   );
 
+  // Fork: plan limits straight from Claude Code, not only from status line reports.
+  startClaudeUsagePoll((message) => store.broadcast({ ...message }));
+
   // ── Create server ──
   const server = new PixelAgentsServer();
 
@@ -320,7 +327,7 @@ async function main(): Promise<void> {
 
   try {
     // Create runtime first (before server.start, so we can pass it in)
-    const runtime = new AgentRuntime(store, claudeProvider);
+    const runtime = new AgentRuntime(store, claudeProvider, [codexProvider]);
 
     // Agents whose terminals outlived the last server (--pty-host): back in
     // the office before any browser connects.
@@ -333,6 +340,30 @@ async function main(): Promise<void> {
     if (reattached.length > 0) {
       console.log(`[Pixel Agents] Reattached ${reattached.length} running agent(s)`);
     }
+
+    // Fork: an account at its plan limit hands the Claude agents to the next logged-in one
+    // that isn't, as if its chip were picked (setClaudeAccount); with two accounts they take
+    // turns, back to the first once its window resets.
+    // ponytail: heard on usage reports (the USAGE_POLL_MS poll, status lines), so a hit
+    // limit can wait up to 5 min; poll the account on its rate_limit transcript error if
+    // that lags.
+    store.on('broadcast', (message) => {
+      if (message.type !== 'usageLimits') return;
+      const next = limitFallbackAccount();
+      if (!next || !setCurrentAccount(next)) return;
+      console.log(`[Pixel Agents] Account: plan limit reached, Claude agents move to ${next}`);
+      store.broadcast({ ...claudeAccountsMessage() });
+      switchAllToAccount(
+        {
+          store,
+          runtime,
+          ptyManager,
+          bypassPermissions: adapter.getSetting('pixel-agents.bypassPermissions', false),
+        },
+        (id) => adapter.loadSeats()[String(id)]?.seatId,
+        next,
+      );
+    });
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -349,12 +380,12 @@ async function main(): Promise<void> {
       if (!provider) return; // unknown id: nothing to install into
       if (enabled) {
         // An explicit toggle in the UI IS the consent to modify the
-        // provider's settings file. The bundled claude-hook.js script belongs
-        // to the Claude provider alone; another provider's install must
-        // neither copy it nor be blocked by it.
+        // provider's settings file. The bundled claude-hook.js script serves
+        // Claude and Codex (which runs it with `codex`); any other provider's
+        // install must neither copy it nor be blocked by it.
         grantHooksConsent(provider.id);
         if (
-          provider.id === claudeProvider.id &&
+          (provider.id === claudeProvider.id || provider.id === codexProvider.id) &&
           !copyHookScriptOrReport(packageRoot, ' (user toggle)')
         ) {
           return;
@@ -482,6 +513,23 @@ async function main(): Promise<void> {
       console.log(
         '[Pixel Agents] Hooks disabled — enable "Instant Detection (Hooks)" in the UI settings to install them.',
       );
+    }
+
+    // Codex hooks, once the user approved them (the ask rides the office's
+    // handshake): re-installed on every start, so a new version's event list
+    // and script land.
+    if (
+      hookProviders.includes(codexProvider) &&
+      getHooksEnabled(codexProvider.id) &&
+      getHooksConsent(codexProvider.id) === 'granted' &&
+      copyHookScriptOrReport(packageRoot, ' (Codex)')
+    ) {
+      try {
+        await codexProvider.installHooks(`http://127.0.0.1:${config.port}`, config.token);
+        console.log('[Pixel Agents] Codex hooks installed');
+      } catch (err) {
+        console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
 
     // Start scanning for external sessions (Claude running in user's terminal)

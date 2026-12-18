@@ -1,10 +1,25 @@
+import * as os from 'os';
+
 import type { StateAdapter } from '../../core/src/adapter.js';
-import { rosterPick } from '../../core/src/paletteUtils.js';
+import type { ChatMessage, ClaudeLogin } from '../../core/src/messages.js';
+import { repeatFor, rosterPick } from '../../core/src/paletteUtils.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import { resendAgentActivity } from './agentActivityResend.js';
 import { buildAgentDiagnostics } from './agentDiagnostics.js';
+import { agentCwd, listFiles } from './agentFiles.js';
+import { savePickedLook } from './agentLooks.js';
+import { lastModel, MODEL_NAMES } from './agentModel.js';
+import {
+  agentNicknameMessages,
+  agentRoleMessages,
+  nicknameOf,
+  roleNotice,
+  saveNickname,
+  saveRole,
+} from './agentRoles.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
+import { switchAgentAccount, switchAgentProvider, switchAllToAccount } from './agentSwitch.js';
 import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './assetLoader.js';
 import { cardOrderMessage, saveCardOrder } from './cardOrder.js';
 import {
@@ -12,6 +27,26 @@ import {
   handleCharacterProfilesClientMessage,
   refusedSaveAnswer,
 } from './characterProfilesPersistence.js';
+import {
+  CHAT_SUBMIT_DELAY_MS,
+  chatInputBytes,
+  permissionPromptFrom,
+  QUESTION_KEY_GAP_MS,
+  questionKeys,
+  readChat,
+  sessionIdOfPid,
+  transcriptCwd,
+} from './chatTranscript.js';
+import {
+  accountOfPid,
+  addAccount,
+  claudeAccountsMessage,
+  currentAccount,
+  renameAccount,
+  setCurrentAccount,
+  startLogin,
+  submitLoginCode,
+} from './claudeAccounts.js';
 import {
   getHooksConsent,
   getHooksEnabled,
@@ -29,6 +64,7 @@ import {
   resumeRequest,
   searchConversations,
 } from './conversations.js';
+import { readAgentDay } from './dailyDigest.js';
 import {
   handleDirectoryClientMessage,
   type HostDirectoryEntry,
@@ -38,14 +74,24 @@ import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { getPaletteCount } from './paletteAssigner.js';
+import { queryClaudeCommands } from './providers/hook/claude/claudeUsagePoll.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
 import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
-import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
+import {
+  claudeProvider,
+  codexProvider,
+  hookProviderById,
+  hookProviders,
+  launchProviderById,
+} from './providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
 import { launchStandaloneAgent } from './terminal/standaloneAgentLauncher.js';
-import type { TerminalSessions } from './terminal/terminalSessions.js';
-import { applyUsageBridgeChoice, usageSnapshotMessages } from './usageLimits.js';
+import type { TerminalSession, TerminalSessions } from './terminal/terminalSessions.js';
+import { getHookProvider } from './transcriptParser.js';
+import type { AgentState } from './types.js';
+import { applyUsageBridgeChoice, pollClaudeUsage, usageSnapshotMessages } from './usageLimits.js';
+import { youtubePlaylistVideoIds, youtubeSignOut, youtubeState } from './youtube.js';
 
 type WsSend = (message: Record<string, unknown>) => void;
 
@@ -147,6 +193,124 @@ function directoriesMessage(ctx: ClientMessageContext) {
 }
 
 /**
+ * Where a chat window's message goes (fork feature): the agent's own terminal,
+ * else its Lead's (a Teammate running inside the Lead). `blocked` while that
+ * terminal shows a permission prompt, where typed keys would pick an answer.
+ */
+/**
+ * The office agent behind each `peer` message's sender (fork feature, for its face in
+ * the chat): a teammate by its name in `agent`'s team, else a session (a part lead)
+ * whose title is that name. Titles are read once per distinct sender.
+ *
+ * ponytail: re-reads titles on every chat poll; cache per transcript mtime if it shows.
+ */
+function withPeerAgents(
+  store: AgentStateStore,
+  agent: AgentState,
+  messages: ChatMessage[],
+): ChatMessage[] {
+  const found = new Map<string, number | undefined>();
+  const idOf = (from: string): number | undefined => {
+    if (found.has(from)) return found.get(from);
+    let id: number | undefined;
+    for (const [aid, a] of store) {
+      if (a.agentName === from && (a.leadAgentId === agent.id || a.sessionId === agent.sessionId))
+        id = aid;
+    }
+    if (id === undefined && conversationProvider?.conversationTitle) {
+      for (const [aid, a] of store) {
+        if (
+          !a.agentName &&
+          aid !== agent.id &&
+          conversationProvider.conversationTitle(a.jsonlFile) === from
+        )
+          id = aid;
+      }
+    }
+    found.set(from, id);
+    return id;
+  };
+  const bySession = (pid: number): number | undefined => {
+    const sessionId = sessionIdOfPid(pid);
+    for (const [aid, a] of store) {
+      if (sessionId && a.sessionId === sessionId && !a.agentName) return aid;
+    }
+    return undefined;
+  };
+  return messages.map((m) => {
+    if (m.role !== 'peer' || !m.from) return m;
+    const id = (m.fromPid ? bySession(m.fromPid) : undefined) ?? idOf(m.from);
+    return id === undefined ? m : { ...m, fromAgentId: id };
+  });
+}
+
+/** Slash commands per folder, kept a while (each lookup starts a `claude -p`). */
+const SLASH_COMMANDS_TTL_MS = 10 * 60_000;
+const slashCommandCache = new Map<
+  string,
+  {
+    at: number;
+    commands: Promise<Array<{ name: string; description: string; argumentHint?: string }>>;
+  }
+>();
+function slashCommandsFor(cwd: string) {
+  const hit = slashCommandCache.get(cwd);
+  if (hit && Date.now() - hit.at < SLASH_COMMANDS_TTL_MS) return hit.commands;
+  const commands = queryClaudeCommands(cwd);
+  slashCommandCache.set(cwd, { at: Date.now(), commands });
+  return commands;
+}
+
+function chatRoute(
+  ctx: ClientMessageContext,
+  agentId: number,
+): { mode: 'direct' | 'viaLead'; terminal: TerminalSession; blocked: boolean } | null {
+  const agent = ctx.store.get(agentId);
+  if (!agent || !ctx.ptyManager) return null;
+  const own = ctx.ptyManager.get(agentId);
+  if (own && !own.hasExited)
+    return { mode: 'direct', terminal: own, blocked: agent.permissionSent };
+  const lead = agent.leadAgentId !== undefined ? ctx.store.get(agent.leadAgentId) : undefined;
+  const leadTerminal = lead ? ctx.ptyManager.get(lead.id) : undefined;
+  if (!lead || !leadTerminal || leadTerminal.hasExited) return null;
+  return { mode: 'viaLead', terminal: leadTerminal, blocked: lead.permissionSent };
+}
+
+/** Fork: a Claude account's login moved on: every office hears it, and once it ended
+ *  the accounts (logged in or not) and, logged in, its usage. */
+function onClaudeLogin(store: AgentStateStore, m: ClaudeLogin): void {
+  store.broadcast({ ...m });
+  if (m.state === 'waiting') return;
+  // Logged in: new agents start on it (the reason to log it in).
+  if (m.state === 'done') setCurrentAccount(m.accountId);
+  store.broadcast({ ...claudeAccountsMessage() });
+  if (m.state === 'done') {
+    void pollClaudeUsage(m.accountId).then((u) => u && store.broadcast({ ...u }));
+  }
+}
+
+/** Types `text` into an agent's terminal (or relays it through its Lead's) and
+ *  submits it; a no-op without a terminal or while a permission prompt is up. */
+function typeIntoAgent(
+  ctx: ClientMessageContext,
+  agentId: number,
+  text: string,
+  /** Fork: what a Teammate's Lead is told instead of relaying `text` word for word. */
+  toLead?: string,
+): void {
+  const route = chatRoute(ctx, agentId);
+  if (!route || route.blocked) return;
+  const name = ctx.store.get(agentId)?.agentName ?? 'teammate';
+  const typed =
+    route.mode === 'viaLead'
+      ? (toLead ??
+        `Relay this to your teammate "${name}" with SendMessage, word for word:\n${text}`)
+      : text;
+  route.terminal.write(chatInputBytes(typed));
+  setTimeout(() => route.terminal.write('\r'), CHAT_SUBMIT_DELAY_MS);
+}
+
+/**
  * Handle incoming ClientMessage from a WebSocket client.
  *
  * In standalone mode, the server is the authority for all state: assets,
@@ -185,7 +349,12 @@ export function handleClientMessage(
       // back to the server cwd (launchStandaloneAgent's own default).
       const picked = rosterPick(msg.palette, getPaletteCount());
       const launched = launchStandaloneAgent(
-        { store, runtime, ptyManager: ctx.ptyManager, provider: claudeProvider },
+        {
+          store,
+          runtime,
+          ptyManager: ctx.ptyManager,
+          provider: launchProviderById(msg.providerId),
+        },
         {
           directoryPath: msg.directoryPath as string | undefined,
           bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
@@ -247,6 +416,279 @@ export function handleClientMessage(
             seatId: resume.look?.seatId,
           },
         },
+      );
+      break;
+    }
+
+    case 'requestChat': {
+      const agent = store.get(msg.agentId as number);
+      if (!agent) break;
+      const route = chatRoute(ctx, agent.id);
+      const chat = readChat(agent.jsonlFile);
+      // Fork: a permission wait counts only while its prompt is really on screen (a long
+      // tool run is not one); the prompt's choices go to the chat to answer there.
+      void (async () => {
+        const replay =
+          route?.blocked && !chat.question ? await route.terminal.replay().catch(() => null) : null;
+        const prompt = replay ? permissionPromptFrom(replay.data) : null;
+        send({
+          type: 'chatLoaded',
+          agentId: agent.id,
+          messages: withPeerAgents(store, agent, chat.messages),
+          send: route?.mode ?? 'none',
+          blocked: !!route?.blocked && (!!prompt || !!chat.question),
+          ...(chat.question ? { question: chat.question } : {}),
+          ...(prompt ? { permission: prompt } : {}),
+        });
+      })();
+      break;
+    }
+
+    case 'requestDailyDigest': {
+      const ids = Array.isArray(msg.agentIds) ? (msg.agentIds as unknown[]) : [];
+      const agents = ids.flatMap((id) => {
+        const agent = typeof id === 'number' ? store.get(id) : undefined;
+        return agent ? [{ agentId: agent.id, ...readAgentDay(agent.jsonlFile) }] : [];
+      });
+      send({ type: 'dailyDigest', agents });
+      break;
+    }
+
+    case 'requestSlashCommands': {
+      const agent = store.get(msg.agentId as number);
+      if (!agent) break;
+      // Claude Code's commands; another CLI's agent gets none.
+      if (agent.providerId && agent.providerId !== claudeProvider.id) {
+        send({ type: 'slashCommands', agentId: agent.id, commands: [] });
+        break;
+      }
+      const cwd = transcriptCwd(agent.jsonlFile) ?? os.homedir();
+      void slashCommandsFor(cwd).then((commands) =>
+        send({ type: 'slashCommands', agentId: agent.id, commands }),
+      );
+      break;
+    }
+
+    case 'answerPermission': {
+      // The choice's digit, typed into the terminal showing the prompt, and only while it shows.
+      const route = chatRoute(ctx, msg.agentId as number);
+      const choice = msg.choice as number;
+      if (!route || !Number.isInteger(choice) || choice < 1 || choice > 9) break;
+      void route.terminal
+        .replay()
+        .then((r) => {
+          const prompt = permissionPromptFrom(r.data);
+          if (prompt && choice <= prompt.options.length) route.terminal.write(String(choice));
+        })
+        .catch(() => undefined);
+      break;
+    }
+
+    case 'answerQuestion': {
+      // Only into the agent's own terminal, and only while that question is the one up.
+      const agent = store.get(msg.agentId as number);
+      const terminal = agent && ctx.ptyManager?.get(agent.id);
+      if (!agent || !terminal || terminal.hasExited) break;
+      const pending = readChat(agent.jsonlFile).question;
+      if (!pending || pending.toolUseId !== msg.toolUseId) break;
+      const keys = questionKeys(pending.questions, msg.answers);
+      keys?.forEach((key, i) => setTimeout(() => terminal.write(key), i * QUESTION_KEY_GAP_MS));
+      break;
+    }
+
+    case 'sendChat': {
+      const text = typeof msg.text === 'string' ? msg.text.trim() : '';
+      if (text) typeIntoAgent(ctx, msg.agentId as number, text);
+      break;
+    }
+
+    case 'setAgentRole': {
+      const agent = store.get(msg.agentId as number);
+      if (!agent || typeof msg.role !== 'string') break;
+      const role = saveRole(agent, msg.role);
+      store.broadcast({ type: 'agentRole', id: agent.id, role });
+      if (role && msg.notify === true) typeIntoAgent(ctx, agent.id, roleNotice(role));
+      break;
+    }
+
+    case 'setAgentNickname': {
+      // Fork: the name the agent goes by, set from its chat window's header.
+      const agent = store.get(msg.agentId as number);
+      if (!agent || typeof msg.nickname !== 'string') break;
+      saveNickname(agent, msg.nickname);
+      const nickname = nicknameOf(agent, getHookProvider());
+      store.broadcast({ type: 'agentNickname', id: agent.id, nickname });
+      break;
+    }
+
+    case 'requestAgentFiles': {
+      // Fork: the chat's @ menu: the files of the folder the agent works in.
+      const agentId = msg.agentId as number;
+      const root = agentCwd(store, ctx.ptyManager, agentId);
+      if (!root) send({ type: 'agentFiles', agentId, root: '', files: [] });
+      else void listFiles(root).then((files) => send({ type: 'agentFiles', agentId, root, files }));
+      break;
+    }
+
+    case 'interruptAgent': {
+      // Fork: the agent menu's "rest": Esc into its own terminal (the CLI stops its turn),
+      // or, for a Teammate, a word to stop through its Lead.
+      const agentId = msg.agentId as number;
+      const own = ctx.ptyManager?.get(agentId);
+      if (own && !own.hasExited) own.write('\x1b');
+      else typeIntoAgent(ctx, agentId, '하던 작업을 멈추고 쉬어 줘. 알겠으면 한 줄로만 답해 줘.');
+      break;
+    }
+
+    case 'switchAgentProvider': {
+      // Fork: run an agent on the other CLI, from its menu in the office.
+      if (!runtime || !ctx.ptyManager) break;
+      const agentId = msg.agentId as number;
+      switchAgentProvider(
+        {
+          store,
+          runtime,
+          ptyManager: ctx.ptyManager,
+          bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+          seatId: adapter?.loadSeats()[String(agentId)]?.seatId,
+        },
+        agentId,
+        launchProviderById(msg.providerId),
+      );
+      break;
+    }
+
+    case 'requestAgentModel': {
+      // Fork: the agent menu shows the model of its last reply.
+      const agentId = msg.agentId as number;
+      const transcript = store.get(agentId)?.jsonlFile;
+      send({ type: 'agentModel', agentId, model: transcript ? lastModel(transcript) : '' });
+      break;
+    }
+
+    case 'setAgentModel': {
+      // Fork: the agent menu's model pick. A Claude agent's own terminal takes /model; a
+      // Teammate's model is its Lead's to pick (it starts it), so the Lead is asked.
+      const agentId = msg.agentId as number;
+      const model = msg.model as string;
+      const agent = store.get(agentId);
+      if (!agent || !MODEL_NAMES[model]) break;
+      const teammate = agent.leadAgentId !== undefined && !ctx.ptyManager?.get(agentId);
+      if (!teammate && agent.providerId !== 'claude') break;
+      typeIntoAgent(
+        ctx,
+        agentId,
+        `/model ${model}`,
+        `팀원 "${agent.agentName ?? ''}"의 모델을 ${MODEL_NAMES[model]}(으)로 바꿔 줘. ` +
+          '팀원 모델은 네가 띄울 때 정하는 것이니, 하던 일이 끊기지 않게 판단해서 다시 띄워 줘.',
+      );
+      break;
+    }
+
+    case 'requestClaudeAccounts': {
+      // Fork: an agent's menu asks which account each agent runs on (its process's env).
+      const agents: Record<string, string> = {};
+      for (const [id, agent] of store.entries()) {
+        const account =
+          agent.providerId === 'claude' ? accountOfPid(ctx.ptyManager?.get(id)?.pid) : undefined;
+        if (account) agents[String(id)] = account;
+      }
+      send({ ...claudeAccountsMessage(), agents });
+      break;
+    }
+
+    case 'setClaudeAccount': {
+      // Fork: the account Claude agents run on (claudeAccounts): new ones start on it, and
+      // the ones up move to it (at rest now, mid-turn once the turn ends); its usage read now.
+      if (!setCurrentAccount(msg.accountId as string)) break;
+      store.broadcast({ ...claudeAccountsMessage() });
+      if (runtime && ctx.ptyManager) {
+        switchAllToAccount(
+          {
+            store,
+            runtime,
+            ptyManager: ctx.ptyManager,
+            bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+          },
+          (id) => adapter?.loadSeats()[String(id)]?.seatId,
+          currentAccount(),
+        );
+      }
+      void pollClaudeUsage(currentAccount()).then((m) => m && store.broadcast({ ...m }));
+      break;
+    }
+
+    case 'addClaudeAccount': {
+      // Fork: a new account, and its login at once (the office shows the page to open).
+      const account = addAccount(String(msg.name ?? ''));
+      if (!account) break;
+      store.broadcast({ ...claudeAccountsMessage() });
+      startLogin(account.id, (m) => onClaudeLogin(store, m));
+      break;
+    }
+
+    case 'renameClaudeAccount':
+      if (renameAccount(msg.accountId as string, String(msg.name ?? ''))) {
+        store.broadcast({ ...claudeAccountsMessage() });
+      }
+      break;
+
+    case 'loginClaudeAccount':
+      startLogin(msg.accountId as string, (m) => onClaudeLogin(store, m));
+      break;
+
+    case 'submitClaudeLoginCode':
+      submitLoginCode(msg.accountId as string, String(msg.code ?? ''));
+      break;
+
+    case 'switchAgentAccount': {
+      // Fork: move an agent to another Claude account, from its menu in the office.
+      if (!runtime || !ctx.ptyManager) break;
+      const agentId = msg.agentId as number;
+      switchAgentAccount(
+        {
+          store,
+          runtime,
+          ptyManager: ctx.ptyManager,
+          bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
+          seatId: adapter?.loadSeats()[String(agentId)]?.seatId,
+        },
+        agentId,
+        msg.accountId as string,
+      );
+      break;
+    }
+
+    case 'setAgentLook': {
+      // Fork: dress one agent as another character, picked from its chat window's face.
+      const agent = store.get(msg.agentId as number);
+      const palette = rosterPick(msg.palette, getPaletteCount());
+      if (!agent || palette === undefined || palette === agent.palette) break;
+      const others = [...store.values()].filter((a) => a.id !== agent.id);
+      agent.palette = palette;
+      agent.repeat = Math.min(repeatFor(palette, others), MAX_CHARACTER_REPEAT);
+      savePickedLook(agent, palette);
+      store.persist();
+      store.broadcast({ type: 'agentLook', id: agent.id, palette, repeat: agent.repeat });
+      break;
+    }
+
+    case 'requestYoutube':
+      void youtubeState().then((state) => send({ type: 'youtubeState', ...state }));
+      break;
+
+    case 'youtubeSignOut':
+      youtubeSignOut();
+      void youtubeState().then((state) => send({ type: 'youtubeState', ...state }));
+      break;
+
+    case 'requestYoutubePlaylist': {
+      const playlistId = typeof msg.playlistId === 'string' ? msg.playlistId : '';
+      if (!playlistId) break;
+      youtubePlaylistVideoIds(playlistId).then(
+        (videoIds) => send({ type: 'youtubePlaylistItems', playlistId, videoIds }),
+        (err: Error) =>
+          send({ type: 'youtubePlaylistItems', playlistId, videoIds: [], error: err.message }),
       );
       break;
     }
@@ -586,7 +1028,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 1. Provider capabilities (must arrive before any agent messages)
   send({
     type: 'providerCapabilities',
-    readingTools: [...claudeProvider.readingTools],
+    readingTools: [...claudeProvider.readingTools, ...codexProvider.readingTools],
     subagentToolNames: [...claudeProvider.subagentToolNames],
   });
 
@@ -691,6 +1133,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // 4a-ter. Usage bars: the operator's account usage, privileged clients only.
   if (ctx.privileged) {
     for (const message of usageSnapshotMessages()) send({ ...message });
+    send({ ...claudeAccountsMessage() }); // fork: the Claude accounts
   }
 
   // 4b. Directory→Area mappings (must arrive before existingAgents so the
@@ -725,7 +1168,10 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   const directoryNames: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
   const persistedSeats = adapter?.loadSeats() ?? {};
-  const agentMeta: Record<number, { palette?: number; repeat?: number; seatId?: string }> = {};
+  const agentMeta: Record<
+    number,
+    { palette?: number; repeat?: number; seatId?: string; providerId?: string }
+  > = {};
   for (const [id, agent] of store) {
     agentIds.push(id);
     if (agent.directoryName) {
@@ -739,6 +1185,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
       palette: agent.palette,
       repeat: agent.repeat,
       seatId: persisted?.seatId,
+      providerId: agent.providerId,
     };
   }
   // Before the agents, so their cards appear in order rather than reshuffle.
@@ -760,6 +1207,8 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // exist once the layout flush creates them. Without this a reconnecting
   // client shows bare characters until each agent takes another turn.
   resendAgentActivity(send, store);
+  for (const roleMsg of agentRoleMessages(store)) send(roleMsg);
+  for (const nickMsg of agentNicknameMessages(store, getHookProvider())) send(nickMsg);
 
   // 9. Re-announce live terminals AFTER existingAgents, so a browser that
   // reloaded (or a second tab) rebuilds its drawer tabs. The PTY outlives the

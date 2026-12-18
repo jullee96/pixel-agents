@@ -207,6 +207,8 @@ export const USAGE_LIMITS_FILE_NAME = 'usage-limits.json';
 /** An unchanged usage report is still passed on (and saved) once this old, so
  *  the office's "updated N min ago" stays true while a session is open. */
 export const USAGE_UNCHANGED_REFRESH_MS = 60_000;
+/** Fork: how often the server asks Claude Code for the plan limits (/usage data). */
+export const USAGE_POLL_MS = 5 * 60_000;
 
 // ── Avatar Customization ────────────────────────────────────
 /** The character profiles agents are drawn from, in the persistence dir (shared by both surfaces). */

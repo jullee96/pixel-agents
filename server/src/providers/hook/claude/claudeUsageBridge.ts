@@ -7,7 +7,9 @@
  *
  *   "rate_limits": {
  *     "five_hour": { "used_percentage": 42, "resets_at": 1738425600 },
- *     "seven_day": { "used_percentage": 18, "resets_at": 1738857600 }
+ *     "seven_day": { "used_percentage": 18, "resets_at": 1738857600 },
+ *     "spend_limit": { "used_percentage": 62.8, "resets_at": 1740787200,
+ *                      "used_usd": 314.12, "limit_usd": 500, "period": "monthly" }
  *   }
  *
  * (https://code.claude.com/docs/en/statusline — "Rate limit usage"). Each
@@ -57,7 +59,14 @@ function windowOf(raw: unknown): UsageWindow | undefined {
   if (typeof resetsAt !== 'number' || !Number.isFinite(resetsAt) || resetsAt <= 0) {
     return undefined;
   }
-  return { usedPercentage: Math.min(100, Math.max(0, used)), resetsAt };
+  const window: UsageWindow = { usedPercentage: Math.min(100, Math.max(0, used)), resetsAt };
+  // spend_limit also carries estimated dollars (Claude Code 2.1.284+; fork addition).
+  if (typeof raw.used_usd === 'number' && Number.isFinite(raw.used_usd))
+    window.usedUsd = raw.used_usd;
+  if (typeof raw.limit_usd === 'number' && Number.isFinite(raw.limit_usd)) {
+    window.limitUsd = raw.limit_usd;
+  }
+  return window;
 }
 
 /** The report's limits, or null when it carries no valid window at all. */
@@ -67,8 +76,13 @@ export function normalizeClaudeUsageReport(raw: unknown): ReportedUsage | null {
   if (!isRecord(limits)) return null;
   const fiveHour = windowOf(limits.five_hour);
   const sevenDay = windowOf(limits.seven_day);
-  if (!fiveHour && !sevenDay) return null;
-  return { ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}) };
+  const spendLimit = windowOf(limits.spend_limit);
+  if (!fiveHour && !sevenDay && !spendLimit) return null;
+  return {
+    ...(fiveHour ? { fiveHour } : {}),
+    ...(sevenDay ? { sevenDay } : {}),
+    ...(spendLimit ? { spendLimit } : {}),
+  };
 }
 
 /** The reporting session's context, or null when it carries none. */

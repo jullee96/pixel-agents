@@ -109,24 +109,30 @@ describe('claude-statusline.js integration', () => {
     expect(JSON.parse(server.received[0].body)).toEqual({
       session_id: 'abc',
       context_window: { used_percentage: 8, context_window_size: 1_000_000 },
+      // Fork: which Claude account (config dir) the session runs on.
+      config_dir: expect.any(String),
     });
   });
 
-  itBuilt('reports ONLY rate_limits, to every live server, with its token', async () => {
-    const server = await startRecordingServer();
-    writeRegistryEntry(server.port, 'tok');
+  itBuilt(
+    'reports ONLY rate_limits (and its account), to every live server, with its token',
+    async () => {
+      const server = await startRecordingServer();
+      writeRegistryEntry(server.port, 'tok');
 
-    const { code } = await run(INPUT);
-    server.close();
+      const { code } = await run(INPUT);
+      server.close();
 
-    expect(code).toBe(0);
-    expect(server.received).toHaveLength(1);
-    expect(server.received[0].url).toBe('/api/usage/claude');
-    expect(server.received[0].auth).toBe('Bearer tok');
-    expect(JSON.parse(server.received[0].body)).toEqual({
-      rate_limits: { five_hour: { used_percentage: 42, resets_at: 1_900_000_000 } },
-    });
-  });
+      expect(code).toBe(0);
+      expect(server.received).toHaveLength(1);
+      expect(server.received[0].url).toBe('/api/usage/claude');
+      expect(server.received[0].auth).toBe('Bearer tok');
+      expect(JSON.parse(server.received[0].body)).toEqual({
+        rate_limits: { five_hour: { used_percentage: 42, resets_at: 1_900_000_000 } },
+        config_dir: expect.any(String),
+      });
+    },
+  );
 
   itBuilt('posts nothing when the input carries no rate limits', async () => {
     const server = await startRecordingServer();

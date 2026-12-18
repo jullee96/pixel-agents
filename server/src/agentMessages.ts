@@ -19,5 +19,6 @@ export function agentCreatedMessage(id: number, agent: AgentState): Record<strin
     palette: agent.palette,
     repeat: agent.repeat,
     seatId: agent.seatId,
+    providerId: agent.providerId,
   };
 }

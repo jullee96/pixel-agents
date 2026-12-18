@@ -1064,6 +1064,48 @@ describe('background spawn persistence & derived team lifecycle', () => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
+
+  it("re-adopts a restored lead's in-process teammates, not its old background agents (fork)", () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-agents-team-restore-'));
+    const leadJsonl = path.join(tmpRoot, `${LEAD_SESSION}.jsonl`);
+    fs.writeFileSync(leadJsonl, '');
+    const subagents = path.join(tmpRoot, LEAD_SESSION, 'subagents');
+    fs.mkdirSync(subagents, { recursive: true });
+    const sidecar = (file: string, meta: Record<string, unknown>) => {
+      fs.writeFileSync(path.join(subagents, `${file}.jsonl`), '');
+      fs.writeFileSync(path.join(subagents, `${file}.meta.json`), JSON.stringify(meta));
+    };
+    sidecar('agent-aapp-qa-a7f1ae1897d56ca8', {
+      agentType: 'app-qa',
+      name: 'app-qa',
+      taskKind: 'in_process_teammate',
+    });
+    sidecar('agent-aui-home-0123456789abcdef', { agentType: 'general-purpose', name: 'ui-home' });
+
+    const store = new AgentStateStore();
+    store.setAdapter(
+      fakeAdapter([
+        {
+          id: 1,
+          sessionId: LEAD_SESSION,
+          terminalName: '',
+          isExternal: true,
+          jsonlFile: leadJsonl,
+          projectDir: tmpRoot,
+        },
+      ]),
+    );
+    const runtime = new AgentRuntime(store, claudeProvider);
+    try {
+      runtime.restoreExternalAgents();
+      const teammates = [...store.values()].filter((a) => a.leadAgentId === 1);
+      expect(teammates.map((a) => a.agentName)).toEqual(['app-qa']);
+      expect(store.get(1)!.isTeamLead).toBe(true);
+    } finally {
+      runtime.dispose();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('a paused background agent that never comes back (Claude Code 2.1.312)', () => {

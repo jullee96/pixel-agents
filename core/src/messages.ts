@@ -50,6 +50,18 @@ export type ServerMessage =
   | DirectorySuggestions
   | ConversationsLoaded
   | ConversationSearchResults
+  | ChatLoaded
+  | SlashCommands
+  | DailyDigest
+  | AgentRole
+  | AgentNickname
+  | ClaudeAccounts
+  | ClaudeLogin
+  | AgentModel
+  | AgentFiles
+  | AgentLookChanged
+  | YoutubeState
+  | YoutubePlaylistItems
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -89,6 +101,30 @@ export type ClientMessage =
   | RequestConversations
   | SearchConversations
   | ResumeConversation
+  | RequestChat
+  | SendChat
+  | AnswerQuestion
+  | RequestSlashCommands
+  | RequestDailyDigest
+  | AnswerPermission
+  | SetAgentRole
+  | SetAgentNickname
+  | SwitchAgentProvider
+  | SetClaudeAccount
+  | RequestClaudeAccounts
+  | RequestAgentModel
+  | SetAgentModel
+  | AddClaudeAccount
+  | LoginClaudeAccount
+  | RenameClaudeAccount
+  | SubmitClaudeLoginCode
+  | SwitchAgentAccount
+  | InterruptAgent
+  | RequestAgentFiles
+  | SetAgentLook
+  | RequestYoutube
+  | RequestYoutubePlaylist
+  | YoutubeSignOut
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -105,6 +141,7 @@ export interface AgentCreated {
   palette?: number;
   repeat?: number;
   seatId?: string;
+  providerId?: string;
 }
 
 export interface AgentClosed {
@@ -129,6 +166,7 @@ export interface AgentSeatMeta {
   palette?: number;
   repeat?: number;
   seatId?: string;
+  providerId?: string;
 }
 
 export interface AgentStatus {
@@ -411,12 +449,17 @@ export interface UsageLimits {
   providerId: string;
   fiveHour?: UsageWindow;
   sevenDay?: UsageWindow;
+  modelWeekly?: UsageWindow[];
+  spendLimit?: UsageWindow;
   updatedAt?: number;
 }
 
 export interface UsageWindow {
   usedPercentage: number;
   resetsAt: number;
+  label?: string;
+  usedUsd?: number;
+  limitUsd?: number;
 }
 
 export interface ExternalAssetDirectoriesUpdated {
@@ -503,6 +546,171 @@ export interface FoundConversation {
   conversation: Conversation;
 }
 
+export interface ChatLoaded {
+  type: 'chatLoaded';
+  agentId: number;
+  messages: ChatMessage[];
+  send: ChatSendMode;
+  blocked: boolean;
+  question?: ChatQuestionSet;
+  permission?: ChatPermission;
+}
+
+export interface ChatMessage {
+  role: ChatRole;
+  text: string;
+  from?: string;
+  timestamp?: string;
+  tool?: ChatTool;
+  fromPid?: number;
+  fromAgentId?: number;
+}
+
+export type ChatRole = 'user' | 'assistant' | 'peer' | 'tool' | 'thinking' | 'summary';
+
+export interface ChatTool {
+  name: string;
+  input?: string;
+  output?: string;
+  isError?: boolean;
+}
+
+export type ChatSendMode = 'direct' | 'viaLead' | 'none';
+
+export interface ChatQuestionSet {
+  toolUseId: string;
+  questions: ChatQuestion[];
+}
+
+export interface ChatQuestion {
+  question: string;
+  header?: string;
+  multiSelect: boolean;
+  options: ChatQuestionOption[];
+}
+
+export interface ChatQuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface ChatPermission {
+  question: string;
+  options: string[];
+}
+
+export interface SlashCommands {
+  type: 'slashCommands';
+  agentId: number;
+  commands: SlashCommand[];
+}
+
+export interface SlashCommand {
+  name: string;
+  description: string;
+  argumentHint?: string;
+}
+
+export interface DailyDigest {
+  type: 'dailyDigest';
+  agents: AgentDay[];
+}
+
+export interface AgentDay {
+  agentId: number;
+  asks: string[];
+  files: string[];
+  commands: string[];
+  report: string;
+  tools: number;
+  tokens: AnonymousSchema_335;
+}
+
+export interface AnonymousSchema_335 {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface AgentRole {
+  type: 'agentRole';
+  id: number;
+  role: string;
+}
+
+export interface AgentNickname {
+  type: 'agentNickname';
+  id: number;
+  nickname: string;
+}
+
+export interface ClaudeAccounts {
+  type: 'claudeAccounts';
+  current: string;
+  accounts: ClaudeAccount[];
+  agents?: Record<string, string>;
+}
+
+export interface ClaudeAccount {
+  id: string;
+  name: string;
+  usageKey: string;
+  loggedIn: boolean;
+  email?: string;
+  org?: string;
+}
+
+export interface ClaudeLogin {
+  type: 'claudeLogin';
+  accountId: string;
+  state: ClaudeLoginState;
+  url?: string;
+}
+
+export type ClaudeLoginState = 'waiting' | 'done' | 'failed';
+
+export interface AgentModel {
+  type: 'agentModel';
+  agentId: number;
+  model: string;
+}
+
+export interface AgentFiles {
+  type: 'agentFiles';
+  agentId: number;
+  root: string;
+  files: string[];
+}
+
+export interface AgentLookChanged {
+  type: 'agentLook';
+  id: number;
+  palette: number;
+  repeat: number;
+}
+
+export interface YoutubeState {
+  type: 'youtubeState';
+  configured: boolean;
+  signedIn: boolean;
+  playlists: YoutubePlaylist[];
+  error?: string;
+}
+
+export interface YoutubePlaylist {
+  id: string;
+  title: string;
+  count: number;
+}
+
+export interface YoutubePlaylistItems {
+  type: 'youtubePlaylistItems';
+  playlistId: string;
+  videoIds: string[];
+  error?: string;
+}
+
 export interface TerminalAvailability {
   type: 'terminalAvailability';
   available: boolean;
@@ -532,8 +740,11 @@ export interface WebviewReady {
 export interface LaunchAgent {
   type: 'launchAgent';
   directoryPath?: string;
+  providerId?: LaunchProviderId;
   palette?: number;
 }
+
+export type LaunchProviderId = 'claude' | 'codex';
 
 export interface FocusAgent {
   type: 'focusAgent';
@@ -709,6 +920,143 @@ export interface ResumeConversation {
   type: 'resumeConversation';
   sessionId: string;
   directoryPath: string;
+}
+
+export interface RequestChat {
+  type: 'requestChat';
+  agentId: number;
+}
+
+export interface SendChat {
+  type: 'sendChat';
+  agentId: number;
+  text: string;
+}
+
+export interface AnswerQuestion {
+  type: 'answerQuestion';
+  agentId: number;
+  toolUseId: string;
+  answers: ChatAnswer[];
+}
+
+export interface ChatAnswer {
+  choices: number[];
+  other?: string;
+}
+
+export interface RequestSlashCommands {
+  type: 'requestSlashCommands';
+  agentId: number;
+}
+
+export interface RequestDailyDigest {
+  type: 'requestDailyDigest';
+  agentIds: number[];
+}
+
+export interface AnswerPermission {
+  type: 'answerPermission';
+  agentId: number;
+  choice: number;
+}
+
+export interface SetAgentRole {
+  type: 'setAgentRole';
+  agentId: number;
+  role: string;
+  notify: boolean;
+}
+
+export interface SetAgentNickname {
+  type: 'setAgentNickname';
+  agentId: number;
+  nickname: string;
+}
+
+export interface SwitchAgentProvider {
+  type: 'switchAgentProvider';
+  agentId: number;
+  providerId: LaunchProviderId;
+}
+
+export interface SetClaudeAccount {
+  type: 'setClaudeAccount';
+  accountId: string;
+}
+
+export interface RequestClaudeAccounts {
+  type: 'requestClaudeAccounts';
+}
+
+export interface RequestAgentModel {
+  type: 'requestAgentModel';
+  agentId: number;
+}
+
+export interface SetAgentModel {
+  type: 'setAgentModel';
+  agentId: number;
+  model: ModelAlias;
+}
+
+export type ModelAlias = 'fable' | 'opus' | 'sonnet' | 'haiku';
+
+export interface AddClaudeAccount {
+  type: 'addClaudeAccount';
+  name: string;
+}
+
+export interface LoginClaudeAccount {
+  type: 'loginClaudeAccount';
+  accountId: string;
+}
+
+export interface RenameClaudeAccount {
+  type: 'renameClaudeAccount';
+  accountId: string;
+  name: string;
+}
+
+export interface SubmitClaudeLoginCode {
+  type: 'submitClaudeLoginCode';
+  accountId: string;
+  code: string;
+}
+
+export interface SwitchAgentAccount {
+  type: 'switchAgentAccount';
+  agentId: number;
+  accountId: string;
+}
+
+export interface InterruptAgent {
+  type: 'interruptAgent';
+  agentId: number;
+}
+
+export interface RequestAgentFiles {
+  type: 'requestAgentFiles';
+  agentId: number;
+}
+
+export interface SetAgentLook {
+  type: 'setAgentLook';
+  agentId: number;
+  palette: number;
+}
+
+export interface RequestYoutube {
+  type: 'requestYoutube';
+}
+
+export interface RequestYoutubePlaylist {
+  type: 'requestYoutubePlaylist';
+  playlistId: string;
+}
+
+export interface YoutubeSignOut {
+  type: 'youtubeSignOut';
 }
 
 export interface RequestDiagnostics {

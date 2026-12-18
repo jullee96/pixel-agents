@@ -24,6 +24,10 @@ export type AgentEvent =
       runInBackground?: boolean;
     }
   | { kind: 'toolEnd'; toolId: string }
+  /** A new turn began (the user's prompt), before any tool: what a provider
+   *  read from its transcript (parseTranscriptLine) says to show the agent at
+   *  work while it thinks. */
+  | { kind: 'turnStart' }
   | {
       kind: 'turnEnd';
       /** True when the turn ended because the agent went idle waiting on the
@@ -77,6 +81,10 @@ export type AgentEvent =
 export interface ReportedUsage {
   fiveHour?: UsageWindow;
   sevenDay?: UsageWindow;
+  /** The spend cap, when the plan has one (fork addition). */
+  spendLimit?: UsageWindow;
+  /** Per-model weekly windows, each with its `label` (fork addition). */
+  modelWeekly?: UsageWindow[];
 }
 
 /** One session's context as the CLI itself measures it (Claude: the status
@@ -184,9 +192,24 @@ export interface HookProvider {
   getAllSessionRoots?(): string[];
   /** Glob pattern for session files (e.g., '*.jsonl'). */
   readonly sessionFilePattern?: string;
-  /** Parse one line of a transcript file into an AgentEvent. */
+  /** Parse one line of a transcript file into an AgentEvent. A provider that
+   *  has it is read through it alone (tool start/end, turn start/end); the
+   *  Claude transcript reading in transcriptParser is for providers without. */
   parseTranscriptLine?(line: string): AgentEvent | null;
-  /** Build CLI launch command for +Agent button. `resume`: continue the
+  /** Sessions whose transcripts changed in the last `maxAgeMs`, for a CLI that
+   *  files sessions by date and names them itself (no --session-id): how the
+   *  office finds a launched agent's transcript (the newest session started
+   *  in its folder after the launch) and adopts sessions started elsewhere. */
+  recentSessions?(maxAgeMs: number): Array<{
+    sessionId: string;
+    transcriptPath: string;
+    /** The folder the session runs in. */
+    cwd: string;
+    /** When the session started (ms since epoch). */
+    startedAt: number;
+  }>;
+  /** Build CLI launch command for +Agent button. `prompt`: the session's first
+   *  message (fork: a CLI switch's handoff). `resume`: continue the
    *  existing session `sessionId` (its transcript) instead of starting one. Only
    *  a provider with `conversationTitle` is asked to resume (the conversation
    *  list is its), and it must honour `resume`: ignoring it would start a new
@@ -194,7 +217,7 @@ export interface HookProvider {
   buildLaunchCommand?(
     sessionId: string,
     cwd: string,
-    opts?: { bypassPermissions?: boolean; resume?: boolean },
+    opts?: { bypassPermissions?: boolean; resume?: boolean; prompt?: string },
   ): {
     command: string;
     args: string[];
@@ -214,6 +237,9 @@ export interface HookProvider {
    *  recent conversations; undefined = this provider names no conversations
    *  (and is never asked to resume one). */
   conversationTitle?(transcriptPath: string): string | undefined;
+  /** The name the user gave the session itself (Claude Code's /rename), or
+   *  undefined: its agent's nickname until the user sets one (fork feature). */
+  sessionName?(transcriptPath: string): string | undefined;
 
   /** Optional account-usage reporting (the office's usage bars). */
   readonly usageBridge?: UsageBridge;

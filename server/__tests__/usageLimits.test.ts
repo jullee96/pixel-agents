@@ -11,6 +11,7 @@ vi.mock('os', async () => {
 });
 
 const {
+  limitFallbackAccount,
   recordUsageReport,
   usageLimitsMessage,
   usageSnapshotMessages,
@@ -20,6 +21,33 @@ const { normalizeClaudeUsageReport, normalizeClaudeContextReport } =
   await import('../src/providers/hook/claude/claudeUsageBridge.js');
 const { claudeProvider } = await import('../src/providers/index.js');
 const { USAGE_UNCHANGED_REFRESH_MS } = await import('../src/constants.js');
+const { usageFromGetUsage } = await import('../src/providers/hook/claude/claudeUsagePoll.js');
+
+describe('usageFromGetUsage (fork)', () => {
+  it("reads Claude Code's /usage answer, per-model weekly windows included", () => {
+    const answer = {
+      rate_limits: {
+        five_hour: { utilization: 5, resets_at: '2026-11-27T06:10:00.420166+00:00' },
+        seven_day: { utilization: 55, resets_at: '2026-11-29T07:00:00+00:00' },
+        seven_day_opus: null,
+        model_scoped: [
+          { display_name: 'Fable', utilization: 0, resets_at: '2026-11-29T07:00:00+00:00' },
+          { display_name: 'Unknown', utilization: null, resets_at: null },
+        ],
+      },
+    };
+    expect(usageFromGetUsage(answer)).toEqual({
+      fiveHour: { usedPercentage: 5, resetsAt: 1795759800 },
+      sevenDay: { usedPercentage: 55, resetsAt: 1795935600 },
+      modelWeekly: [{ usedPercentage: 0, resetsAt: 1795935600, label: 'Fable' }],
+    });
+  });
+
+  it('is null without any window', () => {
+    expect(usageFromGetUsage(null)).toBeNull();
+    expect(usageFromGetUsage({ rate_limits: null })).toBeNull();
+  });
+});
 
 const report = (fiveHour?: number, sevenDay?: number) => ({
   rate_limits: {
@@ -43,6 +71,19 @@ describe('normalizeClaudeUsageReport', () => {
   it('keeps a window present on its own, and clamps percentages to 0-100', () => {
     expect(normalizeClaudeUsageReport(report(undefined, 140))).toEqual({
       sevenDay: { usedPercentage: 100, resetsAt: 1_900_500_000 },
+    });
+  });
+
+  it('reads the spend cap with its dollars, alone or beside the rate windows', () => {
+    const spend_limit = {
+      used_percentage: 62.8,
+      resets_at: 1_901_000_000,
+      used_usd: 314.12,
+      limit_usd: 500,
+      period: 'monthly',
+    };
+    expect(normalizeClaudeUsageReport({ rate_limits: { spend_limit } })).toEqual({
+      spendLimit: { usedPercentage: 62.8, resetsAt: 1_901_000_000, usedUsd: 314.12, limitUsd: 500 },
     });
   });
 
@@ -151,5 +192,49 @@ describe('recordUsageReport', () => {
       },
       usageLimitsMessage('claude'),
     ]);
+  });
+});
+
+describe('limitFallbackAccount (fork)', () => {
+  const BEFORE_RESET_MS = 1_800_000_000_000;
+  const login = (dir: string) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, '.credentials.json'), '{"claudeAiOauth":{}}');
+  };
+
+  beforeEach(() => {
+    tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-fallback-'));
+    resetUsageLimitsCacheForTests();
+    login(path.join(tmpBase, '.claude'));
+    login(path.join(tmpBase, '.pixel-agents', 'claude-accounts', 'p1'));
+    fs.writeFileSync(
+      path.join(tmpBase, '.pixel-agents', 'claude-accounts.json'),
+      JSON.stringify({ current: 'default', accounts: [{ id: 'p1', name: 'personal' }] }),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  });
+
+  it('moves off an account at its limit to one with room, and back once it resets', () => {
+    recordUsageReport(claudeProvider, report(100, 40), 1000, 'claude');
+    recordUsageReport(claudeProvider, report(10, 10), 1000, 'claude:p1');
+    expect(limitFallbackAccount(BEFORE_RESET_MS)).toBe('p1');
+    expect(limitFallbackAccount(2_000_000_000_000)).toBeNull(); // its windows reset: stay
+  });
+
+  it('stays while the account has room, or when every account is spent', () => {
+    recordUsageReport(claudeProvider, report(99, 99), 1000, 'claude');
+    expect(limitFallbackAccount(BEFORE_RESET_MS)).toBeNull();
+    recordUsageReport(claudeProvider, report(40, 100), 2000, 'claude');
+    recordUsageReport(claudeProvider, report(100, 10), 2000, 'claude:p1');
+    expect(limitFallbackAccount(BEFORE_RESET_MS)).toBeNull();
+  });
+
+  it('never picks an account that is logged out', () => {
+    fs.rmSync(path.join(tmpBase, '.pixel-agents', 'claude-accounts', 'p1', '.credentials.json'));
+    recordUsageReport(claudeProvider, report(100, 40), 1000, 'claude');
+    expect(limitFallbackAccount(BEFORE_RESET_MS)).toBeNull();
   });
 });

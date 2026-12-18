@@ -59,10 +59,12 @@ async function main(): Promise<void> {
   }
 
   const body = JSON.stringify(data);
+  // Codex runs this same script with `codex` after it (codexHooks.ts).
+  const providerId = process.argv[2] === 'codex' ? 'codex' : 'claude';
   await Promise.all(
     servers.map((server) =>
       postToServer(server, {
-        path: `${HOOK_API_PREFIX}/claude`,
+        path: `${HOOK_API_PREFIX}/${providerId}`,
         body,
         label,
         debug: hookDebug,

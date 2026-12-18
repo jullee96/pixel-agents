@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 
 /**
@@ -25,6 +26,20 @@ export function toPathKey(p: string): string {
 /** True when both paths point at the same file/directory (case-insensitive on Windows). */
 export function pathsMatch(left: string, right: string): boolean {
   return toPathKey(left) === toPathKey(right);
+}
+
+/** pathsMatch after resolving symlinks: a folder reached through a link is the
+ *  folder itself (a CLI reports the resolved one). A path that can't be
+ *  resolved is compared as given. */
+export function sameDirectory(left: string, right: string): boolean {
+  const real = (p: string) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return p;
+    }
+  };
+  return pathsMatch(real(left), real(right));
 }
 
 /**

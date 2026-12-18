@@ -23,9 +23,14 @@ function sidecarPath(jsonlPath: string): string {
 /** Parse a sidecar's metadata: `agentType` (required), plus `toolUseId`,
  *  `description`, and `name` when present (background agents record the first
  *  three; a NAMED teamless spawn additionally records `name`). */
-function parseSidecarMeta(
-  jsonlPath: string,
-): { agentType: string; toolUseId?: string; description?: string; name?: string } | null {
+function parseSidecarMeta(jsonlPath: string): {
+  agentType: string;
+  toolUseId?: string;
+  description?: string;
+  name?: string;
+  taskKind?: string;
+  role?: string;
+} | null {
   const metaPath = sidecarPath(jsonlPath);
   try {
     const raw = fs.readFileSync(metaPath, 'utf-8');
@@ -34,6 +39,8 @@ function parseSidecarMeta(
       toolUseId?: unknown;
       description?: unknown;
       name?: unknown;
+      taskKind?: unknown;
+      customAgentType?: unknown;
     };
     if (typeof data.agentType !== 'string') return null;
     return {
@@ -41,6 +48,9 @@ function parseSidecarMeta(
       toolUseId: typeof data.toolUseId === 'string' ? data.toolUseId : undefined,
       description: typeof data.description === 'string' ? data.description : undefined,
       name: typeof data.name === 'string' ? data.name : undefined,
+      taskKind: typeof data.taskKind === 'string' ? data.taskKind : undefined,
+      // Fork: the agent definition a named spawn runs ("backend" for "backend-advisory").
+      role: typeof data.customAgentType === 'string' ? data.customAgentType : undefined,
     };
   } catch {
     return null;
@@ -56,6 +66,9 @@ function teammateDir(projectDir: string, leadSessionId: string): string {
  *  Newer Claude harnesses run every Agent spawn in the background and this result
  *  line is the ONLY lead-side evidence of the (implicit) team. */
 const AGENT_ID_RESULT_PATTERN = /agent_id:\s*([^\s@]+)@(\S+)/;
+/** Claude Code 2.1.3xx (fork fix): `Spawned successfully. …\nagent_id: a<name>-<hex>\nname: <name>`,
+ *  with no team in it; the caller supplies the session's implicit team. */
+const SPAWNED_NAME_PATTERN = /^Spawned successfully\.[\s\S]*?^name:\s*(\S+)/m;
 
 /** The text parts of a tool_result content value (string or content-block array). */
 function toolResultTexts(content: unknown): string[] {
@@ -209,9 +222,13 @@ export const claudeTeamProvider: TeamProvider = {
   withinTurnSubagentTools: new Set(['Task']),
 
   isTeammateSpawnCall(toolName, toolInput) {
-    // Claude's Agent tool spawns a teammate ONLY when run_in_background is true.
-    // Agent without that flag is a basic within-turn subagent (identical UX to Task).
-    return toolName === 'Agent' && toolInput.run_in_background === true;
+    // Claude's Agent tool spawns a teammate when run_in_background is true, or
+    // (fork fix, Claude Code 2.1.3xx with agent teams on) when it names the agent:
+    // in-process teammates are spawned with `name` and no background flag. A name
+    // is what makes a teammate (CONTEXT.md). Anything else is a within-turn subagent.
+    if (toolName !== 'Agent') return false;
+    const named = typeof toolInput.name === 'string' && toolInput.name !== '';
+    return toolInput.run_in_background === true || named;
   },
 
   extractTeammateNameFromEvent(event) {
@@ -223,9 +240,11 @@ export const claudeTeamProvider: TeamProvider = {
 
   extractTeammateSpawnFromToolResult(toolName, resultContent) {
     if (!TEAMMATE_SPAWN_TOOLS.has(toolName)) return null;
-    const match = AGENT_ID_RESULT_PATTERN.exec(toolResultText(resultContent));
-    if (!match) return null;
-    return { teammateName: match[1], teamName: match[2] };
+    const text = toolResultText(resultContent);
+    const match = AGENT_ID_RESULT_PATTERN.exec(text);
+    if (match) return { teammateName: match[1], teamName: match[2] };
+    const named = SPAWNED_NAME_PATTERN.exec(text);
+    return named ? { teammateName: named[1], teamName: '' } : null;
   },
 
   extractBackgroundAgentFromToolResult(toolName, resultContent) {
@@ -262,6 +281,7 @@ export const claudeTeamProvider: TeamProvider = {
       taskId?: string;
       description?: string;
       name?: string;
+      role?: string;
     }> = [];
 
     // Old-style: sidecar-tagged transcripts under <projectDir>/<leadSessionId>/subagents/.
@@ -284,6 +304,8 @@ export const claudeTeamProvider: TeamProvider = {
           taskId: AGENT_TRANSCRIPT_NAME.exec(entry)?.[1],
           description: meta.description,
           name: meta.name,
+          role: meta.role,
+          ...(meta.taskKind === 'in_process_teammate' ? { inProcessTeammate: true } : {}),
         });
       }
     }

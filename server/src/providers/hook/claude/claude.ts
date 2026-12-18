@@ -23,7 +23,7 @@ import {
   CLAUDE_SUBAGENT_TOOLS,
   CLAUDE_TERMINAL_NAME_PREFIX,
 } from './constants.js';
-import { conversationTitle } from './conversationTitle.js';
+import { conversationTitle, sessionName } from './conversationTitle.js';
 import { isInheritedClaudeSessionEnv } from './sessionEnv.js';
 
 // ── formatToolStatus: moved from src/transcriptParser.ts ──
@@ -39,7 +39,12 @@ export function formatToolStatus(toolName: string, input?: unknown): string {
     case 'Write':
       return `Writing ${base(inp.file_path)}`;
     case 'Bash': {
-      const cmd = (inp.command as string) || '';
+      // Fork: the agent's own one-line description says what it is doing; the raw
+      // command (often `cd /a/long/path && …`) does not. Without one, the command
+      // minus its leading `cd …` steps.
+      const said = typeof inp.description === 'string' ? inp.description.trim() : '';
+      const cmd =
+        said || ((inp.command as string) || '').replace(/^(\s*cd\s+\S+\s*(&&|;)\s*)+/, '');
       return `Running: ${cmd.length > BASH_COMMAND_DISPLAY_MAX_LENGTH ? cmd.slice(0, BASH_COMMAND_DISPLAY_MAX_LENGTH) + '\u2026' : cmd}`;
     }
     case 'Glob':
@@ -125,11 +130,12 @@ function sessionDirOf(workspacePath: string): string {
 function buildLaunchCommand(
   sessionId: string,
   cwd: string,
-  opts?: { bypassPermissions?: boolean; resume?: boolean },
+  opts?: { bypassPermissions?: boolean; resume?: boolean; prompt?: string },
 ): { command: string; args: string[]; env?: Record<string, string> } {
   // A resumed session keeps its id and appends to its old transcript.
   const args = [opts?.resume ? '--resume' : '--session-id', sessionId];
   if (opts?.bypassPermissions) args.push('--dangerously-skip-permissions');
+  if (opts?.prompt) args.push(opts.prompt);
   return { command: 'claude', args, env: { PWD: cwd } };
 }
 
@@ -347,6 +353,7 @@ export const claudeProvider: HookProvider = {
   buildLaunchCommand,
   isInheritedSessionEnv: isInheritedClaudeSessionEnv,
   conversationTitle,
+  sessionName,
 
   team: claudeTeamProvider,
   usageBridge: claudeUsageBridge,

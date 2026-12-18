@@ -63,7 +63,10 @@ function reportOf(input: string): Record<string, unknown> | null {
       context_window_size: window.context_window_size,
     };
   }
-  return Object.keys(body).length > 0 ? body : null;
+  if (Object.keys(body).length === 0) return null;
+  // Fork: which account's session this is (claudeAccounts), so its limits land under it.
+  if (process.env.CLAUDE_CONFIG_DIR) body.config_dir = process.env.CLAUDE_CONFIG_DIR;
+  return body;
 }
 
 /** Run the user's status line through the shell, as Claude Code would have,

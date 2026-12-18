@@ -129,6 +129,18 @@ components:
         - $ref: '#/components/schemas/DirectorySuggestions'
         - $ref: '#/components/schemas/ConversationsLoaded'
         - $ref: '#/components/schemas/ConversationSearchResults'
+        - $ref: '#/components/schemas/ChatLoaded'
+        - $ref: '#/components/schemas/SlashCommands'
+        - $ref: '#/components/schemas/DailyDigest'
+        - $ref: '#/components/schemas/AgentRole'
+        - $ref: '#/components/schemas/AgentNickname'
+        - $ref: '#/components/schemas/ClaudeAccounts'
+        - $ref: '#/components/schemas/ClaudeLogin'
+        - $ref: '#/components/schemas/AgentModel'
+        - $ref: '#/components/schemas/AgentFiles'
+        - $ref: '#/components/schemas/AgentLookChanged'
+        - $ref: '#/components/schemas/YoutubeState'
+        - $ref: '#/components/schemas/YoutubePlaylistItems'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -172,6 +184,30 @@ components:
         - $ref: '#/components/schemas/RequestConversations'
         - $ref: '#/components/schemas/SearchConversations'
         - $ref: '#/components/schemas/ResumeConversation'
+        - $ref: '#/components/schemas/RequestChat'
+        - $ref: '#/components/schemas/SendChat'
+        - $ref: '#/components/schemas/AnswerQuestion'
+        - $ref: '#/components/schemas/RequestSlashCommands'
+        - $ref: '#/components/schemas/RequestDailyDigest'
+        - $ref: '#/components/schemas/AnswerPermission'
+        - $ref: '#/components/schemas/SetAgentRole'
+        - $ref: '#/components/schemas/SetAgentNickname'
+        - $ref: '#/components/schemas/SwitchAgentProvider'
+        - $ref: '#/components/schemas/SetClaudeAccount'
+        - $ref: '#/components/schemas/RequestClaudeAccounts'
+        - $ref: '#/components/schemas/RequestAgentModel'
+        - $ref: '#/components/schemas/SetAgentModel'
+        - $ref: '#/components/schemas/AddClaudeAccount'
+        - $ref: '#/components/schemas/LoginClaudeAccount'
+        - $ref: '#/components/schemas/RenameClaudeAccount'
+        - $ref: '#/components/schemas/SubmitClaudeLoginCode'
+        - $ref: '#/components/schemas/SwitchAgentAccount'
+        - $ref: '#/components/schemas/InterruptAgent'
+        - $ref: '#/components/schemas/RequestAgentFiles'
+        - $ref: '#/components/schemas/SetAgentLook'
+        - $ref: '#/components/schemas/RequestYoutube'
+        - $ref: '#/components/schemas/RequestYoutubePlaylist'
+        - $ref: '#/components/schemas/YoutubeSignOut'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -225,6 +261,9 @@ components:
             The seat the agent should take when it is free (a resumed
             conversation's agent returns to where it sat). Absent, the office
             picks one.
+        providerId:
+          type: string
+          description: The CLI the agent runs (claude, codex), for its menu's switch (fork).
 
     AgentClosed:
       description: An agent has been removed from the office.
@@ -856,6 +895,18 @@ components:
           $ref: '#/components/schemas/UsageWindow'
         sevenDay:
           $ref: '#/components/schemas/UsageWindow'
+        modelWeekly:
+          type: array
+          description: >-
+            Per-model weekly windows (fork addition), each with its `label`
+            (e.g. Fable), from Claude Code's /usage data.
+          items:
+            $ref: '#/components/schemas/UsageWindow'
+        spendLimit:
+          $ref: '#/components/schemas/UsageWindow'
+          description: >-
+            The spend cap, when the plan has one (fork addition): a share of a
+            dollar limit rather than of a rate window.
         updatedAt:
           type: number
           description: When the last report arrived (epoch milliseconds).
@@ -1233,7 +1284,7 @@ components:
           const: webviewReady
 
     LaunchAgent:
-      description: Launch a new Claude agent in a new terminal.
+      description: Launch a new agent (Claude Code, or Codex) in a new terminal.
       type: object
       additionalProperties: false
       required: [type]
@@ -1243,6 +1294,8 @@ components:
         directoryPath:
           type: string
           description: Path of the Directory to launch into.
+        providerId:
+          $ref: '#/components/schemas/LaunchProviderId'
         palette:
           type: integer
           minimum: 0
@@ -1250,6 +1303,11 @@ components:
             Character the agent wears, as an index into the character profiles
             (picked from the roster). Absent, the Directory's default characters
             apply, else the server picks one at random.
+
+    LaunchProviderId:
+      type: string
+      description: The coding agent CLI a launch starts. Absent, Claude Code.
+      enum: [claude, codex]
 
     FocusAgent:
       description: Focus an agent's terminal.
@@ -1641,6 +1699,792 @@ components:
         type:
           const: requestDirectorySuggestions
 
+    RequestChat:
+      description: >-
+        Ask for an agent's chat window (fork feature): the host replies
+        `chatLoaded` to this client only.
+      type: object
+      additionalProperties: false
+      required: [type, agentId]
+      properties:
+        type:
+          const: requestChat
+        agentId:
+          type: integer
+
+    SendChat:
+      description: >-
+        Type a message into an agent's terminal from its chat window (fork
+        feature). A Teammate with no terminal of its own gets it through its
+        Lead's. Dropped when there is no terminal or a permission prompt is up.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, text]
+      properties:
+        type:
+          const: sendChat
+        agentId:
+          type: integer
+        text:
+          type: string
+
+    ChatLoaded:
+      description: >-
+        An agent's chat window (fork feature), to its asker only: the newest
+        user and assistant messages of its transcript, oldest first, and how a
+        message would reach it (`direct` = its own terminal, `viaLead` = its
+        Lead's terminal, `none` = no terminal, read only). `blocked` = a
+        permission prompt is up, so typing would answer it.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, messages, send, blocked]
+      properties:
+        type:
+          const: chatLoaded
+        agentId:
+          type: integer
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        send:
+          $ref: '#/components/schemas/ChatSendMode'
+        blocked:
+          type: boolean
+        question:
+          $ref: '#/components/schemas/ChatQuestionSet'
+        permission:
+          $ref: '#/components/schemas/ChatPermission'
+
+    ChatPermission:
+      description: >-
+        The approval prompt on the agent's terminal screen right now (fork
+        feature): its question and numbered choices, answered with
+        `answerPermission`.
+      type: object
+      additionalProperties: false
+      required: [question, options]
+      properties:
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+
+    AnswerPermission:
+      description: >-
+        Pick a numbered choice of the approval prompt on the agent's terminal
+        (fork feature). Dropped unless the prompt is still on screen.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, choice]
+      properties:
+        type:
+          const: answerPermission
+        agentId:
+          type: integer
+        choice:
+          type: integer
+          description: 1-based, as the prompt numbers it.
+
+    ChatQuestionSet:
+      description: >-
+        The agent's unanswered AskUserQuestion call (fork feature), so the chat
+        window can offer its choices; answered with `answerQuestion`.
+      type: object
+      additionalProperties: false
+      required: [toolUseId, questions]
+      properties:
+        toolUseId:
+          type: string
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatQuestion'
+
+    ChatQuestion:
+      type: object
+      additionalProperties: false
+      required: [question, multiSelect, options]
+      properties:
+        question:
+          type: string
+        header:
+          type: string
+        multiSelect:
+          type: boolean
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatQuestionOption'
+
+    ChatQuestionOption:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+        description:
+          type: string
+
+    RequestSlashCommands:
+      description: >-
+        Ask for the slash commands Claude Code offers the agent (fork feature:
+        the chat window's "/" menu). Answered with `slashCommands`.
+      type: object
+      additionalProperties: false
+      required: [type, agentId]
+      properties:
+        type:
+          const: requestSlashCommands
+        agentId:
+          type: integer
+
+    SlashCommands:
+      description: >-
+        The slash commands Claude Code offers an agent in its folder (built-ins,
+        skills, plugins'), to its asker only (fork feature).
+      type: object
+      additionalProperties: false
+      required: [type, agentId, commands]
+      properties:
+        type:
+          const: slashCommands
+        agentId:
+          type: integer
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlashCommand'
+
+    RequestDailyDigest:
+      description: >-
+        Ask for agents' days (fork feature: a part's board of the day). Answered
+        with `dailyDigest`.
+      type: object
+      additionalProperties: false
+      required: [type, agentIds]
+      properties:
+        type:
+          const: requestDailyDigest
+        agentIds:
+          type: array
+          items:
+            type: integer
+
+    DailyDigest:
+      description: >-
+        Each asked agent's day from its transcript (fork feature), to the asker
+        only: what it was asked, the files it changed, what it ran, its last
+        report, its tool calls and the tokens it spent today.
+      type: object
+      additionalProperties: false
+      required: [type, agents]
+      properties:
+        type:
+          const: dailyDigest
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentDay'
+
+    AgentDay:
+      type: object
+      additionalProperties: false
+      required: [agentId, asks, files, commands, report, tools, tokens]
+      properties:
+        agentId:
+          type: integer
+        asks:
+          type: array
+          items:
+            type: string
+        files:
+          type: array
+          items:
+            type: string
+        commands:
+          type: array
+          items:
+            type: string
+        report:
+          type: string
+        tools:
+          type: integer
+        tokens:
+          type: object
+          additionalProperties: false
+          required: [input, output, cacheRead, cacheWrite]
+          properties:
+            input:
+              type: integer
+            output:
+              type: integer
+            cacheRead:
+              type: integer
+            cacheWrite:
+              type: integer
+
+    SlashCommand:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        argumentHint:
+          type: string
+
+    AnswerQuestion:
+      description: >-
+        Answer an agent's pending AskUserQuestion from its chat window (fork
+        feature): typed into its own terminal as the picker's keys. Dropped
+        unless `toolUseId` is still the one pending.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, toolUseId, answers]
+      properties:
+        type:
+          const: answerQuestion
+        agentId:
+          type: integer
+        toolUseId:
+          type: string
+        answers:
+          type: array
+          description: One per question, in order.
+          items:
+            $ref: '#/components/schemas/ChatAnswer'
+
+    ChatAnswer:
+      type: object
+      additionalProperties: false
+      required: [choices]
+      properties:
+        choices:
+          type: array
+          description: Picked options, 0-based.
+          items:
+            type: integer
+        other:
+          type: string
+          description: The user's own answer instead (single-choice questions).
+
+    SetAgentRole:
+      description: >-
+        Give an agent a role (fork feature), shown on its name tag and in the
+        team panel; '' clears it. Kept per session across restarts. `notify`
+        also types it into the agent's terminal (or its Lead's, for a Teammate)
+        so the agent knows, unless a permission prompt is up.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, role, notify]
+      properties:
+        type:
+          const: setAgentRole
+        agentId:
+          type: integer
+        role:
+          type: string
+        notify:
+          type: boolean
+
+    AgentRole:
+      description: >-
+        An agent's role (fork feature), broadcast when set and sent on
+        connect for every agent that has one; '' = none.
+      type: object
+      additionalProperties: false
+      required: [type, id, role]
+      properties:
+        type:
+          const: agentRole
+        id:
+          type: integer
+        role:
+          type: string
+
+    SetAgentNickname:
+      description: >-
+        Give an agent a nickname (fork feature), the name it goes by in the
+        office ahead of its role; '' clears it, back to the session's own name
+        (Claude Code's /rename) if it has one. Kept per session across
+        restarts, a Teammate's by its name.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, nickname]
+      properties:
+        type:
+          const: setAgentNickname
+        agentId:
+          type: integer
+        nickname:
+          type: string
+
+    AgentNickname:
+      description: >-
+        An agent's nickname (fork feature), broadcast when set or the session
+        is renamed, and sent on connect for every agent that has one; '' = none.
+      type: object
+      additionalProperties: false
+      required: [type, id, nickname]
+      properties:
+        type:
+          const: agentNickname
+        id:
+          type: integer
+        nickname:
+          type: string
+
+    RequestAgentFiles:
+      description: >-
+        The files of the folder an agent works in, for its chat's @ menu (fork
+        feature). Answered with `agentFiles` to the asking client.
+      type: object
+      additionalProperties: false
+      required: [type, agentId]
+      properties:
+        type:
+          const: requestAgentFiles
+        agentId:
+          type: integer
+
+    AgentFiles:
+      description: >-
+        An agent's folder and its files relative to it (git's view, else a
+        capped walk), for its chat's @ menu (fork feature); root '' = unknown.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, root, files]
+      properties:
+        type:
+          const: agentFiles
+        agentId:
+          type: integer
+        root:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+
+    InterruptAgent:
+      description: >-
+        Stop what an agent is doing (fork feature: its menu's "rest"): Esc into
+        its own terminal, or, for a Teammate, a word to stop relayed through its
+        Lead. Its session goes on.
+      type: object
+      additionalProperties: false
+      required: [type, agentId]
+      properties:
+        type:
+          const: interruptAgent
+        agentId:
+          type: integer
+
+    SwitchAgentProvider:
+      description: >-
+        Run an agent on the other CLI (fork feature): its terminal closes and
+        the other CLI starts in the same folder, seat, character, role and
+        nickname, with a handoff of the recent conversation as its first
+        message; back to a CLI it ran before, that session is resumed.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, providerId]
+      properties:
+        type:
+          const: switchAgentProvider
+        agentId:
+          type: integer
+        providerId:
+          $ref: '#/components/schemas/LaunchProviderId'
+
+    ClaudeAccounts:
+      description: >-
+        The Claude accounts (fork feature): ~/.claude's own ('default') and any
+        added, each its own CLAUDE_CONFIG_DIR, and the one new Claude agents
+        start on. Each account's usage arrives as `usageLimits` under its
+        usageKey. Privileged clients only.
+      type: object
+      additionalProperties: false
+      required: [type, current, accounts]
+      properties:
+        type:
+          const: claudeAccounts
+        current:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaudeAccount'
+        agents:
+          description: >-
+            Each Claude agent with a terminal of its own, by id: the account it
+            runs on. Only in the answer to `requestClaudeAccounts`.
+          type: object
+          additionalProperties:
+            type: string
+
+    ClaudeAccount:
+      description: >-
+        One Claude account: logged in or not, and who (its e-mail and
+        organization, when logged in).
+      type: object
+      additionalProperties: false
+      required: [id, name, usageKey, loggedIn]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        usageKey:
+          type: string
+        loggedIn:
+          type: boolean
+        email:
+          type: string
+        org:
+          type: string
+
+    RequestAgentModel:
+      description: >-
+        The model an agent runs on (fork feature: its menu); answered with
+        `agentModel` to the asking client.
+      type: object
+      additionalProperties: false
+      required: [type, agentId]
+      properties:
+        type:
+          const: requestAgentModel
+        agentId:
+          type: integer
+
+    AgentModel:
+      description: >-
+        The model of an agent's last reply, as its transcript recorded it (e.g.
+        claude-opus-5-5); '' = not known yet.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, model]
+      properties:
+        type:
+          const: agentModel
+        agentId:
+          type: integer
+        model:
+          type: string
+
+    SetAgentModel:
+      description: >-
+        Run an agent on another model (fork feature: its menu): /model in its
+        own Claude Code terminal, from its next reply on; for a Teammate, whose
+        model its Lead picks when it starts it, a request to the Lead.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, model]
+      properties:
+        type:
+          const: setAgentModel
+        agentId:
+          type: integer
+        model:
+          $ref: '#/components/schemas/ModelAlias'
+
+    ModelAlias:
+      description: Claude Code's alias for the latest model of a family.
+      type: string
+      enum: [fable, opus, sonnet, haiku]
+
+    RequestClaudeAccounts:
+      description: >-
+        The Claude accounts and which one each agent runs on (fork feature: its
+        menu); answered with `claudeAccounts` to the asking client.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: requestClaudeAccounts
+
+    SetClaudeAccount:
+      description: >-
+        Start new Claude agents on this account (fork feature); answered with
+        `claudeAccounts` to every office.
+      type: object
+      additionalProperties: false
+      required: [type, accountId]
+      properties:
+        type:
+          const: setClaudeAccount
+        accountId:
+          type: string
+
+    ClaudeLogin:
+      description: >-
+        A Claude account's login (fork feature): waiting (with the page to open
+        and log in on, which gives back a code to paste), done or failed.
+        Privileged clients only.
+      type: object
+      additionalProperties: false
+      required: [type, accountId, state]
+      properties:
+        type:
+          const: claudeLogin
+        accountId:
+          type: string
+        state:
+          $ref: '#/components/schemas/ClaudeLoginState'
+        url:
+          type: string
+
+    ClaudeLoginState:
+      description: Where a Claude account's login is.
+      type: string
+      enum: [waiting, done, failed]
+
+    RenameClaudeAccount:
+      description: >-
+        Give a Claude account (the default too) another name (fork feature);
+        answered with `claudeAccounts` to every office.
+      type: object
+      additionalProperties: false
+      required: [type, accountId, name]
+      properties:
+        type:
+          const: renameClaudeAccount
+        accountId:
+          type: string
+        name:
+          type: string
+
+    LoginClaudeAccount:
+      description: >-
+        Log a Claude account in (fork feature): answered with `claudeLogin`.
+      type: object
+      additionalProperties: false
+      required: [type, accountId]
+      properties:
+        type:
+          const: loginClaudeAccount
+        accountId:
+          type: string
+
+    SubmitClaudeLoginCode:
+      description: >-
+        The code the login page gave back, for an account's login under way
+        (fork feature). Never logged.
+      type: object
+      additionalProperties: false
+      required: [type, accountId, code]
+      properties:
+        type:
+          const: submitClaudeLoginCode
+        accountId:
+          type: string
+        code:
+          type: string
+
+    AddClaudeAccount:
+      description: >-
+        Add a Claude account (fork feature): its folder is made and its login
+        starts (`claudeLogin`).
+      type: object
+      additionalProperties: false
+      required: [type, name]
+      properties:
+        type:
+          const: addClaudeAccount
+        name:
+          type: string
+
+    SwitchAgentAccount:
+      description: >-
+        Move a Claude agent to another account (fork feature): its terminal
+        closes and the same session resumes on that account, in the same
+        folder, seat, character, role and nickname.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, accountId]
+      properties:
+        type:
+          const: switchAgentAccount
+        agentId:
+          type: integer
+        accountId:
+          type: string
+
+    SetAgentLook:
+      description: >-
+        Dress one agent as another character of the cast (fork feature: a pick
+        from its chat window's face). Kept across restarts, a Teammate's by its
+        name. Answered with `agentLook` to every office.
+      type: object
+      additionalProperties: false
+      required: [type, agentId, palette]
+      properties:
+        type:
+          const: setAgentLook
+        agentId:
+          type: integer
+        palette:
+          type: integer
+
+    AgentLookChanged:
+      description: >-
+        An agent's new look after `setAgentLook` (fork feature), to every office.
+      type: object
+      additionalProperties: false
+      required: [type, id, palette, repeat]
+      properties:
+        type:
+          const: agentLook
+        id:
+          type: integer
+        palette:
+          type: integer
+        repeat:
+          type: integer
+
+    RequestYoutube:
+      description: >-
+        Ask for the office radio's YouTube Music state (fork feature); the
+        host replies `youtubeState` to this client only.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: requestYoutube
+
+    RequestYoutubePlaylist:
+      description: >-
+        Ask for a playlist's video ids (fork feature); the host replies
+        `youtubePlaylistItems` to this client only.
+      type: object
+      additionalProperties: false
+      required: [type, playlistId]
+      properties:
+        type:
+          const: requestYoutubePlaylist
+        playlistId:
+          type: string
+
+    YoutubeSignOut:
+      description: Forget the Google sign-in (fork feature); the host replies `youtubeState`.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: youtubeSignOut
+
+    YoutubeState:
+      description: >-
+        YouTube Music sign-in state (fork feature): `configured` = a Google
+        OAuth client is installed on the host, `signedIn` = it holds a token,
+        and the signed-in user's playlists (Liked videos first).
+      type: object
+      additionalProperties: false
+      required: [type, configured, signedIn, playlists]
+      properties:
+        type:
+          const: youtubeState
+        configured:
+          type: boolean
+        signedIn:
+          type: boolean
+        playlists:
+          type: array
+          items:
+            $ref: '#/components/schemas/YoutubePlaylist'
+        error:
+          type: string
+
+    YoutubePlaylist:
+      type: object
+      additionalProperties: false
+      required: [id, title, count]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        count:
+          type: integer
+
+    YoutubePlaylistItems:
+      description: A playlist's video ids, in order (fork feature), to its asker only.
+      type: object
+      additionalProperties: false
+      required: [type, playlistId, videoIds]
+      properties:
+        type:
+          const: youtubePlaylistItems
+        playlistId:
+          type: string
+        videoIds:
+          type: array
+          items:
+            type: string
+        error:
+          type: string
+
+    ChatSendMode:
+      type: string
+      enum: [direct, viaLead, none]
+
+    ChatRole:
+      type: string
+      description: >-
+        `peer` = a message a Teammate sent this agent (its name in `from`);
+        `tool` = a tool call and its result (`tool`); `thinking` = the
+        agent's thinking; `summary` = Claude Code's summary of the earlier
+        conversation, left when its context filled (fork additions).
+      enum: [user, assistant, peer, tool, thinking, summary]
+
+    ChatMessage:
+      type: object
+      additionalProperties: false
+      required: [role, text]
+      properties:
+        role:
+          $ref: '#/components/schemas/ChatRole'
+        text:
+          type: string
+        from:
+          type: string
+        timestamp:
+          type: string
+        tool:
+          $ref: '#/components/schemas/ChatTool'
+        fromPid:
+          type: integer
+          description: The sending session's process id (cross-session mail, fork feature).
+        fromAgentId:
+          type: integer
+          description: >-
+            The office agent a `peer` message came from, when known (fork
+            feature: its face in the chat).
+
+    ChatTool:
+      description: A tool call in the chat (fork feature), its input and result clipped.
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+        input:
+          type: string
+        output:
+          type: string
+        isError:
+          type: boolean
+
     RequestConversations:
       description: >-
         Ask for the sidebar's recent conversations; the host replies
@@ -1738,6 +2582,15 @@ components:
         resetsAt:
           type: number
           description: When the window resets (Unix epoch SECONDS).
+        label:
+          type: string
+          description: Per-model window only (fork addition) - the model it counts.
+        usedUsd:
+          type: number
+          description: Spend limit only (fork addition) - dollars spent, estimated.
+        limitUsd:
+          type: number
+          description: Spend limit only (fork addition) - the cap in dollars.
 
     AgentSeatMeta:
       description: |
@@ -1752,6 +2605,8 @@ components:
         repeat:
           type: integer
         seatId:
+          type: string
+        providerId:
           type: string
 
     SeatAssignment:

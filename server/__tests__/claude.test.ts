@@ -288,6 +288,17 @@ describe('claudeProvider', () => {
         'Subtask: Research',
       );
     });
+    it("formats Bash by the agent's description, else the command without its cd steps (fork)", () => {
+      expect(
+        claudeProvider.formatToolStatus('Bash', {
+          command: 'cd /home/x/repo && git status',
+          description: '결제 브랜치 상태 확인',
+        }),
+      ).toBe('Running: 결제 브랜치 상태 확인');
+      expect(
+        claudeProvider.formatToolStatus('Bash', { command: 'cd /home/x/repo && git log -1' }),
+      ).toBe('Running: git log -1');
+    });
     it('falls back to "Using X" for unknown tools', () => {
       expect(claudeProvider.formatToolStatus('FancyTool', {})).toBe('Using FancyTool');
     });

@@ -5,8 +5,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
 
 import { agentCreatedMessage } from './agentMessages.js';
+import { nicknameOf, roleOf } from './agentRoles.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
+import { CHAT_UPLOAD_MAX_BYTES, readUpload, saveUpload } from './chatUploads.js';
+import { accountOfConfigDir, usageKey } from './claudeAccounts.js';
 import type {
   AssetCache,
   ReloadAssetsSideEffect,
@@ -22,8 +25,10 @@ import {
 } from './constants.js';
 import { applyReportedContext } from './contextUsage.js';
 import { hookProviderById } from './providers/index.js';
+import { isRecord } from './serverConfig.js';
 import { registerTerminalRoutes } from './terminal/terminalRoutes.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
+import { getHookProvider } from './transcriptParser.js';
 import type { AgentState } from './types.js';
 import {
   PRIVILEGED_BROADCAST_TYPES,
@@ -33,10 +38,13 @@ import {
 import {
   bearerTokenValid,
   isAllowedWebSocketOrigin,
+  normalizeHostname,
   privilegedHostnames,
   redactTokenQuery,
   standaloneHandshakeVerdict,
+  standaloneTokenValid,
 } from './wsAuth.js';
+import { youtubeCallback, youtubeLoginUrl } from './youtube.js';
 
 /** Options for creating the HTTP + WebSocket server. */
 export interface HttpServerOptions {
@@ -127,6 +135,8 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
     allowedHostnames,
     ptyManager: options.ptyManager,
   });
+  if (!options.embedded) registerYoutubeRoutes(app, options.token, allowedHostnames);
+  if (!options.embedded) registerChatUploadRoute(app, options.token, allowedHostnames);
 
   // ── Listen ──────────────────────────────────────────────────
 
@@ -135,6 +145,93 @@ export async function createHttpServer(options: HttpServerOptions): Promise<Http
   const port = typeof address === 'object' ? (address?.port ?? 0) : 0;
 
   return { app, port };
+}
+
+// ── YouTube Music sign-in (fork feature) ───────────────────────
+
+/**
+ * `/api/youtube/login?token=…` sends a privileged office to Google's consent
+ * page; Google comes back to `/api/youtube/callback`, which must be listed as
+ * an authorized redirect URI on the OAuth client (exactly
+ * `http://<host the office was opened at>/api/youtube/callback`).
+ */
+function registerYoutubeRoutes(
+  app: FastifyInstance,
+  token: string,
+  allowedHostnames: ReadonlySet<string>,
+): void {
+  app.get('/api/youtube/login', async (request, reply) => {
+    const hostname = normalizeHostname(request.headers.host);
+    if (!standaloneTokenValid(request.url, token) || !hostname || !allowedHostnames.has(hostname)) {
+      return reply.code(403).send('Open this from the office (its URL carries the token).');
+    }
+    const redirectUri = `http://${request.headers.host}/api/youtube/callback`;
+    const url = youtubeLoginUrl(redirectUri, `/?token=${encodeURIComponent(token)}`);
+    if (!url) return reply.code(404).send('No Google OAuth client installed on this host.');
+    return reply.redirect(url);
+  });
+
+  app.get('/api/youtube/callback', async (request, reply) => {
+    const query = request.query as Record<string, string | undefined>;
+    reply.type('text/plain; charset=utf-8');
+    if (query.error) return reply.code(400).send(`Google sign-in failed: ${query.error}`);
+    try {
+      const back = await youtubeCallback(query.code ?? '', query.state ?? '');
+      if (!back)
+        return reply.code(400).send('Unknown or expired sign-in. Start again from the office.');
+      return reply.redirect(back);
+    } catch (err) {
+      return reply.code(502).send((err as Error).message);
+    }
+  });
+}
+
+/**
+ * Fork feature: a file for an agent from the chat window (pasted, dropped or picked),
+ * the raw bytes with `?token=…&name=…`. Answers the saved file's path, which the user's
+ * message then carries (chatUploads.ts).
+ */
+function registerChatUploadRoute(
+  app: FastifyInstance,
+  token: string,
+  allowedHostnames: ReadonlySet<string>,
+): void {
+  void app.register(async (scope) => {
+    scope.addContentTypeParser(
+      'application/octet-stream',
+      { parseAs: 'buffer', bodyLimit: CHAT_UPLOAD_MAX_BYTES },
+      (_request, body, done) => done(null, body),
+    );
+    scope.post('/api/chat/upload', async (request, reply) => {
+      const hostname = normalizeHostname(request.headers.host);
+      if (
+        !standaloneTokenValid(request.url, token) ||
+        !hostname ||
+        !allowedHostnames.has(hostname)
+      ) {
+        return reply.code(403).send('Open this from the office (its URL carries the token).');
+      }
+      const body = request.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) return reply.code(400).send('Empty file.');
+      const name = new URL(request.url, 'http://localhost').searchParams.get('name') ?? 'file';
+      return { path: saveUpload(name, body) };
+    });
+    // The chat shows uploaded images back (its thumbnails), by saved name.
+    scope.get<{ Params: { name: string } }>('/api/chat/uploads/:name', async (request, reply) => {
+      const hostname = normalizeHostname(request.headers.host);
+      if (
+        !standaloneTokenValid(request.url, token) ||
+        !hostname ||
+        !allowedHostnames.has(hostname)
+      ) {
+        return reply.code(403).send('Open this from the office (its URL carries the token).');
+      }
+      const file = readUpload(request.params.name);
+      if (!file) return reply.code(404).send('No such upload.');
+      if (!file.type.startsWith('image/')) reply.header('Content-Disposition', 'attachment');
+      return reply.header('X-Content-Type-Options', 'nosniff').type(file.type).send(file.body);
+    });
+  });
 }
 
 // ── Health ──────────────────────────────────────────────────────
@@ -199,8 +296,13 @@ function registerUsageRoute(app: FastifyInstance, options: HttpServerOptions): v
     },
     async (request, reply) => {
       const provider = hookProviderById(request.params.providerId);
-      if (provider && recordUsageReport(provider, request.body)) {
-        options.store.broadcast({ ...usageLimitsMessage(provider.id) });
+      // Fork: a Claude session on an added account reports under that account.
+      const key =
+        provider?.id === 'claude' && isRecord(request.body)
+          ? usageKey(accountOfConfigDir(request.body.config_dir))
+          : provider?.id;
+      if (provider && key && recordUsageReport(provider, request.body, Date.now(), key)) {
+        options.store.broadcast({ ...usageLimitsMessage(key) });
       }
       const context = provider?.usageBridge?.normalizeContext(request.body);
       if (context) applyReportedContext(options.store, context);
@@ -263,6 +365,11 @@ function registerWebSocketRoute(
     // Pipe store events to WebSocket client
     const onAgentAdded = (id: number, agent: AgentState) => {
       safeSend(socket, agentCreatedMessage(id, agent));
+      // Fork: an agent that joins later (a re-adopted teammate) brings its role along.
+      const role = roleOf(agent);
+      if (role) safeSend(socket, { type: 'agentRole', id, role });
+      const nickname = nicknameOf(agent, getHookProvider());
+      if (nickname) safeSend(socket, { type: 'agentNickname', id, nickname });
     };
 
     const onAgentRemoved = (id: number) => {
