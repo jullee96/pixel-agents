@@ -17,7 +17,7 @@ import { nicknameOf, roleOf, saveNickname, saveRole } from './agentRoles.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { readChat } from './chatTranscript.js';
-import { accountOfPid } from './claudeAccounts.js';
+import { accountOfPid, accountOfSession } from './claudeAccounts.js';
 import { PIXEL_AGENTS_DIR } from './constants.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
 import { launchProviderById } from './providers/index.js';
@@ -242,6 +242,14 @@ export function switchAgentAccount(
   const cwd = processCwd(session.pid);
   if (!cwd || !agent.jsonlFile || !fs.existsSync(agent.jsonlFile)) {
     console.error(`[Pixel Agents] Account: Agent ${agentId} - its session can't be resumed`);
+    return null;
+  }
+  // Claude Code won't resume a session under another login than the one it began on.
+  const owner = accountOfSession(agent.jsonlFile);
+  if (owner && owner !== accountId) {
+    console.log(
+      `[Pixel Agents] Account: Agent ${agentId} - its session belongs to account ${owner}; it stays there`,
+    );
     return null;
   }
   const role = roleOf(agent);

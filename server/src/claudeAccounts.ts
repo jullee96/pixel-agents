@@ -183,6 +183,66 @@ export function accountEnv(id: string): Record<string, string> {
   return { CLAUDE_CONFIG_DIR: configDir(resolved) };
 }
 
+/** Who an account is logged in as: its .claude.json's oauthAccount (the default's is
+ *  ~/.claude.json), {} when nobody. */
+function oauthAccountOf(id: string): Record<string, unknown> {
+  const file =
+    id === DEFAULT_ACCOUNT
+      ? path.join(os.homedir(), '.claude.json')
+      : path.join(configDir(id), '.claude.json');
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    return isRecord(raw) && isRecord(raw.oauthAccount) ? raw.oauthAccount : {};
+  } catch {
+    return {}; // not logged in yet
+  }
+}
+
+/** How much of a transcript's tail (then head) is searched for its owner. */
+const OWNER_SCAN_BYTES = 4 * 1024 * 1024;
+
+/** The accountUuid of a transcript's newest `session-owner` record, searched in its tail
+ *  (Claude Code writes one on every resume), then its head. */
+function sessionOwner(transcript: string): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(transcript, 'r');
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, OWNER_SCAN_BYTES);
+    for (const start of size > len ? [size - len, 0] : [0]) {
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, start);
+      const lines = buf.toString('utf-8').split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].startsWith('{"type":"session-owner"')) continue;
+        try {
+          const record: unknown = JSON.parse(lines[i]);
+          if (isRecord(record) && typeof record.accountUuid === 'string') return record.accountUuid;
+        } catch {
+          // a line cut by the read window
+        }
+      }
+    }
+  } catch {
+    // unreadable: owner unknown
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+  return undefined;
+}
+
+/**
+ * Fork: the account a Claude session belongs to. Claude Code binds a session to the login
+ * that started it and won't resume it under another ("This session belongs to another
+ * account", whose only choice exits), so a resume has to run on this account. Undefined
+ * when the transcript names no owner or no account here is logged in as it.
+ */
+export function accountOfSession(transcript: string): string | undefined {
+  const owner = sessionOwner(transcript);
+  if (!owner) return undefined;
+  return listAccounts().find((a) => oauthAccountOf(a.id).accountUuid === owner)?.id;
+}
+
 /** Which account a CLAUDE_CONFIG_DIR belongs to (unset or unknown: the default). */
 export function accountOfConfigDir(dir: unknown): string {
   if (typeof dir !== 'string' || !dir) return DEFAULT_ACCOUNT;
@@ -282,18 +342,7 @@ export function claudeAccountsMessage(): ClaudeAccounts {
     type: 'claudeAccounts',
     current: currentAccount(),
     accounts: listAccounts().map((a) => {
-      const dir = configDir(a.id);
-      let who: Record<string, unknown> = {};
-      try {
-        const file =
-          a.id === DEFAULT_ACCOUNT
-            ? path.join(os.homedir(), '.claude.json')
-            : path.join(dir, '.claude.json');
-        const raw: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
-        if (isRecord(raw) && isRecord(raw.oauthAccount)) who = raw.oauthAccount;
-      } catch {
-        // not logged in yet
-      }
+      const who = oauthAccountOf(a.id);
       return {
         id: a.id,
         name: a.name,

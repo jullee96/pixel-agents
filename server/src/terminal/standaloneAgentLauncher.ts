@@ -21,7 +21,7 @@ import { restoredAgentInit } from '../agentPersistence.js';
 import type { AgentRuntime } from '../agentRuntime.js';
 import { createAgentState } from '../agentState.js';
 import type { AgentStateStore } from '../agentStateStore.js';
-import { accountEnv, currentAccount } from '../claudeAccounts.js';
+import { accountEnv, accountOfSession, currentAccount } from '../claudeAccounts.js';
 import { JSONL_POLL_INTERVAL_MS } from '../constants.js';
 import { clearContextUsage } from '../contextUsage.js';
 import { directoryAt } from '../directories.js';
@@ -156,7 +156,15 @@ export function launchStandaloneAgent(
       env: terminalEnv({
         ...inheritedEnv(provider),
         ...launch.env,
-        ...(provider.id === 'claude' ? accountEnv(options.account ?? currentAccount()) : {}),
+        // Fork: a resumed session runs on the account it belongs to (accountOfSession);
+        // Claude Code won't resume it under another login.
+        ...(provider.id === 'claude'
+          ? accountEnv(
+              (options.resume && accountOfSession(options.resume.transcript)) ||
+                options.account ||
+                currentAccount(),
+            )
+          : {}),
       }),
       cols: options.cols,
       rows: options.rows,

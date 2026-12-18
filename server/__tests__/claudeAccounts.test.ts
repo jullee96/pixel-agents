@@ -8,6 +8,7 @@ import {
   accountDir,
   accountEnv,
   accountOfConfigDir,
+  accountOfSession,
   addAccount,
   claudeAccountsMessage,
   currentAccount,
@@ -116,5 +117,31 @@ describe('Claude accounts', () => {
     expect(claudeAccountsMessage().accounts[1].loggedIn).toBe(true);
     expect(setCurrentAccount(id)).toBe(true);
     expect(currentAccount()).toBe(id);
+  });
+  it("knows which account a session belongs to, from its transcript's newest owner", () => {
+    const own = claudeAccountsMessage().accounts[1].id;
+    const work = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf-8'));
+    fs.writeFileSync(
+      path.join(home, '.claude.json'),
+      JSON.stringify({ ...work, oauthAccount: { ...work.oauthAccount, accountUuid: 'u-work' } }),
+    );
+    fs.writeFileSync(
+      path.join(accountDir(own), '.claude.json'),
+      JSON.stringify({ oauthAccount: { accountUuid: 'u-own' } }),
+    );
+    const owner = (uuid: string) =>
+      JSON.stringify({ type: 'session-owner', accountUuid: uuid, via: 'login', sessionId: 's' });
+    const transcript = (lines: string[]) => {
+      const file = path.join(home, `t-${Math.random()}.jsonl`);
+      fs.writeFileSync(file, lines.join('\n') + '\n');
+      return file;
+    };
+    // a message that only quotes such a record is no owner
+    const quoted = JSON.stringify({ type: 'user', message: { content: owner('u-own') } });
+    expect(accountOfSession(transcript([owner('u-work'), quoted]))).toBe('default');
+    expect(accountOfSession(transcript([owner('u-work'), owner('u-own')]))).toBe(own);
+    expect(accountOfSession(transcript([owner('u-stranger')]))).toBeUndefined();
+    expect(accountOfSession(transcript([quoted]))).toBeUndefined();
+    expect(accountOfSession(path.join(home, 'missing.jsonl'))).toBeUndefined();
   });
 });

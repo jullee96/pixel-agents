@@ -128,7 +128,8 @@ function UsageRow({
 
 /** Fork: one Claude account's chip: its name and state (5-hour share used, out until a
  *  reset, usable again); a click starts new agents on it. */
-const RENAME_HINT = 'Click: run every agent on this account · Right-click: rename';
+const RENAME_HINT =
+  'Click: start new agents on this account (a session stays on the account it began on) · Right-click: rename';
 
 function AccountChip({
   account,
