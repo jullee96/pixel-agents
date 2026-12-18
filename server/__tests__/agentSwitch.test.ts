@@ -49,6 +49,12 @@ describe('agent CLI switch', () => {
     expect(pairOf('c1')).toEqual(pair);
     expect(pairOf('x1').claude.sessionId).toBe('c1');
   });
+
+  it('finds the way home from a session its CLI has not named yet', () => {
+    const pair = { claude: { sessionId: 'c2', transcript: '/t/c2.jsonl' } };
+    savePair(pair, 'placeholder-1');
+    expect(pairOf('placeholder-1').claude.sessionId).toBe('c2');
+  });
 });
 
 describe('agentBusy (account chip moves agents at rest only)', () => {

@@ -57,10 +57,12 @@ export function pairOf(sessionId: string): Pair {
   return { ...readPairs()[sessionId] };
 }
 
-/** Pair every session in `pair` with the others. */
-export function savePair(pair: Pair): void {
+/** Pair every session in `pair` with the others, and with `pending` (a session whose CLI
+ *  hasn't named it yet), so switching straight back finds its way home. */
+export function savePair(pair: Pair, pending?: string): void {
   const all = readPairs();
   for (const ref of Object.values(pair)) all[ref.sessionId] = pair;
+  if (pending) all[pending] = pair;
   writeJsonAtomic(pairsFile(), all);
 }
 
@@ -217,6 +219,10 @@ export function switchAgentProvider(
     return null;
   }
   console.log(`[Pixel Agents] Switch: Agent ${agentId} -> Agent ${id} on ${to.displayName}`);
+  // A CLI that names its own sessions has only a placeholder id until its first transcript.
+  // ponytail: the placeholder's entry stays in the file once the real id is saved; prune if it grows.
+  const placeholder = store.get(id)?.sessionId;
+  if (placeholder && !store.get(id)?.jsonlFile) savePair(pair, placeholder);
   // Shown now; kept once the session has its id (a CLI that names its own has none yet).
   if (role) store.broadcast({ type: 'agentRole', id, role });
   if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
