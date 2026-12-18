@@ -8,6 +8,7 @@
  * resume it there): paired under "claude@<account>".
  */
 
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -94,16 +95,16 @@ export function handoffMarkdown(
   return `${lines.join('\n')}\n`;
 }
 
-/** Write the agent's recent conversation for the next session to read; its path. */
-function writeHandoff(agent: AgentState, from: string, cwd: string): string {
+/** Write a session's recent conversation for the next session to read; its path. */
+function writeHandoff(sessionId: string, transcript: string, from: string, cwd: string): string {
   const file = path.join(
     pixelDir(),
     'handoffs',
-    `${new Date().toISOString().replace(/[:.]/g, '-')}-${agent.sessionId.slice(0, 8)}.md`,
+    `${new Date().toISOString().replace(/[:.]/g, '-')}-${sessionId.slice(0, 8)}.md`,
   );
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const messages = agent.jsonlFile ? readChat(agent.jsonlFile).messages : [];
-  fs.writeFileSync(file, handoffMarkdown(messages, from, cwd, agent.jsonlFile));
+  const messages = transcript ? readChat(transcript).messages : [];
+  fs.writeFileSync(file, handoffMarkdown(messages, from, cwd, transcript));
   return file;
 }
 
@@ -159,6 +160,89 @@ export interface SwitchDeps {
   seatId?: string;
 }
 
+/** A session to go on from on another CLI, and what its agent wore. */
+interface Source {
+  sessionId: string;
+  transcript: string;
+  provider: HookProvider;
+  cwd: string;
+  palette?: number;
+  role: string;
+  nickname: string;
+}
+
+/** Fork: the sessions an agent answers for: its own and those paired with it on other CLIs
+ *  or accounts (a seat pinned to one finds it on another). */
+export function sessionsOf(agent: Pick<AgentState, 'sessionId'>): string[] {
+  const ids = Object.values(pairOf(agent.sessionId)).map((ref) => ref.sessionId);
+  return [...new Set([agent.sessionId, ...ids])];
+}
+
+/**
+ * Go on from `src` on `to`: the session it left there before, else a new one, with a
+ * handoff of the recent conversation as its first message. `beforeLaunch` runs just
+ * before (a switch closes the old agent then, so the seat is free). The new agent's id.
+ */
+function startOn(
+  deps: SwitchDeps,
+  src: Source,
+  to: HookProvider,
+  beforeLaunch?: () => void,
+): number | null {
+  const { store, runtime, ptyManager } = deps;
+  const { role, nickname } = src;
+  const pair = pairOf(src.sessionId);
+  if (src.transcript) {
+    pair[src.provider.id] = { sessionId: src.sessionId, transcript: src.transcript };
+  }
+  const back = pair[to.id] && fs.existsSync(pair[to.id].transcript) ? pair[to.id] : undefined;
+  const file = writeHandoff(src.sessionId, src.transcript, src.provider.displayName, src.cwd);
+  const readClaudeMd =
+    to.id === 'codex' &&
+    fs.existsSync(path.join(src.cwd, 'CLAUDE.md')) &&
+    !fs.existsSync(path.join(src.cwd, 'AGENTS.md'));
+  // Paired before it starts, under the id it starts with (a CLI that names its own sessions
+  // renames it later): the office hears its sessions, and switching straight back finds home.
+  const sessionId = back?.sessionId ?? randomUUID();
+  savePair(pair, sessionId);
+
+  beforeLaunch?.();
+  const id = launchStandaloneAgent(
+    { store, runtime, ptyManager, provider: to },
+    {
+      directoryPath: src.cwd,
+      bypassPermissions: deps.bypassPermissions,
+      palette: src.palette,
+      seatId: deps.seatId,
+      sessionId,
+      resume: back && { ...back, seatId: deps.seatId },
+      prompt: handoffPrompt({
+        file,
+        from: src.provider.displayName,
+        back: !!back,
+        role,
+        nickname,
+        readClaudeMd,
+      }),
+    },
+  );
+  if (id === null) {
+    console.error(`[Pixel Agents] Switch: ${to.displayName} did not start in ${src.cwd}`);
+    return null;
+  }
+  // Shown now; kept once the session has its id (a CLI that names its own has none yet).
+  if (role) store.broadcast({ type: 'agentRole', id, role });
+  if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
+  // ponytail: a resumed Codex that files a new rollout keeps the old id here, so the next
+  // switch away starts fresh instead of resuming; re-pair on its claim if that bites.
+  whenSessionKnown(store, id, (next) => {
+    if (role) saveRole(next, role);
+    if (nickname) saveNickname(next, nickname);
+    savePair({ ...pair, [to.id]: { sessionId: next.sessionId, transcript: next.jsonlFile } });
+  });
+  return id;
+}
+
 /**
  * Run the agent on `to` instead: close its terminal, start `to` in its place. The new
  * agent's id, or null when this agent can't switch (no terminal of its own, a Teammate,
@@ -180,60 +264,56 @@ export function switchAgentProvider(
     console.error(`[Pixel Agents] Switch: Agent ${agentId} - its folder is unknown`);
     return null;
   }
-
-  const role = roleOf(agent);
-  const nickname = nicknameOf(agent, from);
-  const pair = pairOf(agent.sessionId);
-  if (agent.jsonlFile) pair[from.id] = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
-  const back = pair[to.id] && fs.existsSync(pair[to.id].transcript) ? pair[to.id] : undefined;
-
-  const file = writeHandoff(agent, from.displayName, cwd);
-  const readClaudeMd =
-    to.id === 'codex' &&
-    fs.existsSync(path.join(cwd, 'CLAUDE.md')) &&
-    !fs.existsSync(path.join(cwd, 'AGENTS.md'));
-
+  const src: Source = {
+    sessionId: agent.sessionId,
+    transcript: agent.jsonlFile,
+    provider: from,
+    cwd,
+    palette: agent.palette,
+    role: roleOf(agent),
+    nickname: nicknameOf(agent, from),
+  };
   // Closed first, so the seat is free for the next one.
-  ptyManager.dispose(agentId);
-  runtime.closeAgent(agentId);
-  const id = launchStandaloneAgent(
-    { store, runtime, ptyManager, provider: to },
-    {
-      directoryPath: cwd,
-      bypassPermissions: deps.bypassPermissions,
-      palette: agent.palette,
-      seatId: deps.seatId,
-      resume: back && { ...back, seatId: deps.seatId },
-      prompt: handoffPrompt({
-        file,
-        from: from.displayName,
-        back: !!back,
-        role,
-        nickname,
-        readClaudeMd,
-      }),
-    },
-  );
-  if (id === null) {
-    console.error(`[Pixel Agents] Switch: Agent ${agentId} - ${to.displayName} did not start`);
-    return null;
-  }
-  console.log(`[Pixel Agents] Switch: Agent ${agentId} -> Agent ${id} on ${to.displayName}`);
-  // A CLI that names its own sessions has only a placeholder id until its first transcript.
-  // ponytail: the placeholder's entry stays in the file once the real id is saved; prune if it grows.
-  const placeholder = store.get(id)?.sessionId;
-  if (placeholder && !store.get(id)?.jsonlFile) savePair(pair, placeholder);
-  // Shown now; kept once the session has its id (a CLI that names its own has none yet).
-  if (role) store.broadcast({ type: 'agentRole', id, role });
-  if (nickname) store.broadcast({ type: 'agentNickname', id, nickname });
-  // ponytail: a resumed Codex that files a new rollout keeps the old id here, so the next
-  // switch away starts fresh instead of resuming; re-pair on its claim if that bites.
-  whenSessionKnown(store, id, (next) => {
-    if (role) saveRole(next, role);
-    if (nickname) saveNickname(next, nickname);
-    savePair({ ...pair, [to.id]: { sessionId: next.sessionId, transcript: next.jsonlFile } });
+  const id = startOn(deps, src, to, () => {
+    ptyManager.dispose(agentId);
+    runtime.closeAgent(agentId);
   });
+  if (id !== null) {
+    console.log(`[Pixel Agents] Switch: Agent ${agentId} -> Agent ${id} on ${to.displayName}`);
+  }
   return id;
+}
+
+/**
+ * Fork: a seat's session brought back on another CLI than its own (the seat launcher's
+ * Codex): the session it left there before, else a new one with a handoff. Its role
+ * follows; the nickname and character are the ones picked, else what it had. The new
+ * agent's id, or null when that CLI can't start (or one of the session's is already in).
+ */
+export function resumeOnProvider(
+  deps: SwitchDeps,
+  resume: { sessionId: string; transcript: string; directoryPath: string; palette?: number },
+  from: HookProvider,
+  to: HookProvider,
+  nickname: string,
+): number | null {
+  if (from.id === to.id || !deps.ptyManager.isAvailable() || !to.buildLaunchCommand) return null;
+  const running = new Set([...deps.store.values()].flatMap(sessionsOf));
+  if (sessionsOf(resume).some((id) => running.has(id))) return null;
+  const session = { sessionId: resume.sessionId, jsonlFile: resume.transcript };
+  return startOn(
+    deps,
+    {
+      sessionId: resume.sessionId,
+      transcript: resume.transcript,
+      provider: from,
+      cwd: resume.directoryPath,
+      palette: resume.palette,
+      role: roleOf(session),
+      nickname: nickname || nicknameOf(session, from),
+    },
+    to,
+  );
 }
 
 /** Where a Claude session moving to account `to` goes on: itself when it began on `to`
@@ -287,7 +367,7 @@ export function switchAgentAccount(
     pair[accountKey(owner)] = { sessionId: agent.sessionId, transcript: agent.jsonlFile };
     const from = `${accountName(owner)} 계정`;
     prompt = handoffPrompt({
-      file: writeHandoff(agent, from, cwd),
+      file: writeHandoff(agent.sessionId, agent.jsonlFile, from, cwd),
       from,
       back: !!back,
       role,

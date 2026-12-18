@@ -2680,7 +2680,7 @@
 }
 .seat-launcher {
   z-index: 60;
-  width: 230px;
+  width: 260px;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -2709,6 +2709,9 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
 }
+.seat-launcher-clis {
+  grid-template-columns: repeat(2, 1fr);
+}
 .seat-launcher-models button {
   padding: 4px 0;
   font-size: 12px;
@@ -2721,6 +2724,21 @@
   color: var(--color-text);
   border-color: var(--color-accent);
   background: rgba(110, 90, 255, 0.22);
+}
+.seat-launcher-name {
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+}
+.seat-launcher-looks {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px;
+  max-height: 150px;
+  overflow-y: auto;
 }
 .seat-launcher-note {
   margin: 0;

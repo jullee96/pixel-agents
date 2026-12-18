@@ -53,6 +53,8 @@ export interface LaunchStandaloneAgentOptions {
    *  id, same transcript (read from its end), and the seat its agent sat in
    *  when that one is free. */
   resume?: { sessionId: string; transcript: string; seatId?: string };
+  /** Fork: the id a new session starts with (a CLI switch pairs it before the launch). */
+  sessionId?: string;
   /** Fork: the seat to take when free (a CLI switch keeps its agent's seat). */
   seatId?: string;
   /** Fork: the session's first message (a CLI switch's handoff). */
@@ -82,7 +84,7 @@ export function launchStandaloneAgent(
   }
 
   const cwd = options.directoryPath ?? process.cwd();
-  const sessionId = options.resume?.sessionId ?? crypto.randomUUID();
+  const sessionId = options.resume?.sessionId ?? options.sessionId ?? crypto.randomUUID();
 
   const launch = provider.buildLaunchCommand?.(sessionId, cwd, {
     bypassPermissions: options.bypassPermissions,

@@ -19,7 +19,13 @@ import {
 } from './agentRoles.js';
 import type { AgentRuntime } from './agentRuntime.js';
 import type { AgentStateStore } from './agentStateStore.js';
-import { switchAgentAccount, switchAgentProvider, switchAllToAccount } from './agentSwitch.js';
+import {
+  resumeOnProvider,
+  sessionsOf,
+  switchAgentAccount,
+  switchAgentProvider,
+  switchAllToAccount,
+} from './agentSwitch.js';
 import type { LoadedAssets, LoadedCharacterSprites, LoadedPetSprites } from './assetLoader.js';
 import { cardOrderMessage, saveCardOrder } from './cardOrder.js';
 import {
@@ -415,19 +421,46 @@ export function handleClientMessage(
       if (!runtime || !ctx.ptyManager || !conversationProvider) break;
       const resume = resumeRequest(store, conversationProvider, msg);
       if (!resume) break;
-      launchStandaloneAgent(
-        { store, runtime, ptyManager: ctx.ptyManager, provider: conversationProvider },
-        {
-          directoryPath: resume.directoryPath,
-          bypassPermissions: adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false,
-          palette: resume.look?.palette,
-          resume: {
-            sessionId: resume.sessionId,
-            transcript: resume.transcript,
+      // Fork (seat launcher): the character and name picked for it, and the CLI to go on
+      // in (another than its own goes on from a handoff, as a switch does).
+      const picked = rosterPick(msg.palette, getPaletteCount());
+      const nickname = typeof msg.nickname === 'string' ? msg.nickname.trim().slice(0, 30) : '';
+      const to = launchProviderById(msg.providerId);
+      const bypassPermissions = adapter?.getSetting(KEY_BYPASS_PERMISSIONS, false) ?? false;
+      let launched: number | null;
+      if (to.id !== conversationProvider.id) {
+        launched = resumeOnProvider(
+          {
+            store,
+            runtime,
+            ptyManager: ctx.ptyManager,
+            bypassPermissions,
             seatId: resume.look?.seatId,
           },
-        },
-      );
+          { ...resume, palette: picked ?? resume.look?.palette },
+          conversationProvider,
+          to,
+          nickname,
+        );
+      } else {
+        // Saved first: the office hears an agent's nickname when it comes in.
+        if (nickname) saveNickname({ sessionId: resume.sessionId }, nickname);
+        launched = launchStandaloneAgent(
+          { store, runtime, ptyManager: ctx.ptyManager, provider: conversationProvider },
+          {
+            directoryPath: resume.directoryPath,
+            bypassPermissions,
+            palette: picked ?? resume.look?.palette,
+            resume: {
+              sessionId: resume.sessionId,
+              transcript: resume.transcript,
+              seatId: resume.look?.seatId,
+            },
+          },
+        );
+      }
+      const recent = launched === null ? null : recordCharacterUse(picked);
+      if (recent) store.broadcast(recent);
       break;
     }
 
@@ -1186,7 +1219,13 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   const persistedSeats = adapter?.loadSeats() ?? {};
   const agentMeta: Record<
     number,
-    { palette?: number; repeat?: number; seatId?: string; providerId?: string }
+    {
+      palette?: number;
+      repeat?: number;
+      seatId?: string;
+      providerId?: string;
+      sessionIds?: string[];
+    }
   > = {};
   for (const [id, agent] of store) {
     agentIds.push(id);
@@ -1202,6 +1241,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
       repeat: agent.repeat,
       seatId: persisted?.seatId,
       providerId: agent.providerId,
+      sessionIds: sessionsOf(agent),
     };
   }
   // Before the agents, so their cards appear in order rather than reshuffle.

@@ -34,6 +34,17 @@ describe('seatAgent', () => {
     expect(seatAgent({ ...lead, name: 'someone else' }, chars)).toBeUndefined();
   });
 
+  it('finds a renamed session owner, or its Codex counterpart, by session id', () => {
+    const sessions = new Map([
+      [5, [lead.sessionId]],
+      [6, ['codex-1', lead.sessionId]],
+    ]);
+    const renamed = [{ id: 5, nickname: '두부' }];
+    expect(seatAgent(lead, renamed, sessions)).toBe(5);
+    expect(seatAgent(lead, [{ id: 6, nickname: '두부' }], sessions)).toBe(6);
+    expect(seatAgent(lead, renamed)).toBeUndefined();
+  });
+
   it("fills the profile's request template", () => {
     expect(
       teammateRequest('Backend room', backend, 'Opus', '{room}: start {title} on {model}'),

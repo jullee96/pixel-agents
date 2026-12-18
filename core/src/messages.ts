@@ -144,6 +144,7 @@ export interface AgentCreated {
   repeat?: number;
   seatId?: string;
   providerId?: string;
+  sessionIds?: string[];
 }
 
 export interface AgentClosed {
@@ -169,6 +170,7 @@ export interface AgentSeatMeta {
   repeat?: number;
   seatId?: string;
   providerId?: string;
+  sessionIds?: string[];
 }
 
 export interface AgentStatus {
@@ -625,10 +627,10 @@ export interface AgentDay {
   commands: string[];
   report: string;
   tools: number;
-  tokens: AnonymousSchema_335;
+  tokens: AnonymousSchema_339;
 }
 
-export interface AnonymousSchema_335 {
+export interface AnonymousSchema_339 {
   input: number;
   output: number;
   cacheRead: number;
@@ -943,6 +945,9 @@ export interface ResumeConversation {
   type: 'resumeConversation';
   sessionId: string;
   directoryPath: string;
+  palette?: number;
+  nickname?: string;
+  providerId?: string;
 }
 
 export interface RequestChat {

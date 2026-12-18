@@ -11,6 +11,7 @@ import {
   handoffMarkdown,
   pairOf,
   savePair,
+  sessionsOf,
 } from '../src/agentSwitch.js';
 import type { AgentState } from '../src/types.js';
 
@@ -54,6 +55,9 @@ describe('agent CLI switch', () => {
     const pair = { claude: { sessionId: 'c2', transcript: '/t/c2.jsonl' } };
     savePair(pair, 'placeholder-1');
     expect(pairOf('placeholder-1').claude.sessionId).toBe('c2');
+    // The office hears both, so the seat pinned to c2 finds the agent under its new id.
+    expect(sessionsOf({ sessionId: 'placeholder-1' })).toEqual(['placeholder-1', 'c2']);
+    expect(sessionsOf({ sessionId: 'lonely' })).toEqual(['lonely']);
   });
 });
 

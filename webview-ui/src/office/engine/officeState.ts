@@ -1209,6 +1209,9 @@ export class OfficeState {
   /** The CLI each agent runs (claude, codex), for its menu's switch (fork feature). */
   agentProviders = new Map<number, string>();
 
+  /** The sessions each agent answers for (fork: a seat pinned to one finds it). */
+  agentSessions = new Map<number, string[]>();
+
   setNickname(id: number, nickname: string): void {
     const ch = this.characters.get(id);
     if (ch) ch.nickname = nickname || undefined;

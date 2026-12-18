@@ -419,6 +419,7 @@ export function useExtensionMessages(
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number;
         if (typeof msg.providerId === 'string') os.agentProviders.set(id, msg.providerId);
+        if (Array.isArray(msg.sessionIds)) os.agentSessions.set(id, msg.sessionIds as string[]);
         const directoryName = msg.directoryName as string | undefined;
         const isTeammate = msg.isTeammate as boolean | undefined;
         const teammateName = msg.teammateName as string | undefined;
@@ -486,6 +487,8 @@ export function useExtensionMessages(
           noteDirectoryName(directoryNames[id]);
           const providerId = meta[id]?.providerId;
           if (providerId) os.agentProviders.set(id, providerId);
+          const sessionIds = meta[id]?.sessionIds;
+          if (sessionIds) os.agentSessions.set(id, sessionIds);
           if (isHeadlessAgent(externalAgents[id])) headlessAgents[id] = true;
         }
         // Order-independent restore: add agents now if the layout (and its seats)

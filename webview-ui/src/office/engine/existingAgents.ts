@@ -18,6 +18,8 @@ export interface ExistingAgentMeta {
   seatId?: string;
   /** The CLI it runs (fork). */
   providerId?: string;
+  /** The sessions it answers for (fork: seatLaunch). */
+  sessionIds?: string[];
 }
 
 /** An agent buffered until the layout (and its seats) has been built. */

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 
 import type { ModelAlias } from '../../../../core/src/messages.js';
+import { useCast } from '../../characters/castStore.js';
+import { characterLabel } from '../../characters/profiles.js';
+import { CharacterMugShot } from '../../components/CharacterMugShot.js';
 import { transport } from '../../transport/index.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { SeatOwner } from '../seatLaunch.js';
@@ -21,13 +24,24 @@ interface SeatLauncherProps {
   onClose: () => void;
 }
 
+/** The CLIs a session seat can come back in. */
+const SEAT_CLIS: ReadonlyArray<readonly [string, string]> = [
+  ['claude', 'Claude'],
+  ['codex', 'Codex'],
+];
+
 /**
  * Fork: a room tag's launcher, shown when the room's owner is away (a present owner's
- * chat opens instead): pick a model, then the owner is brought in.
+ * chat opens instead): pick a model, then the owner is brought in. A session's seat also
+ * picks its name, its character (none = the one it wore) and the CLI to come back in.
  */
 export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherProps) {
   const owner = SEAT_OWNERS[room];
   const [model, setModel] = useState<ModelAlias>('opus');
+  const [name, setName] = useState(() => owner?.title.split(' · ')[0] ?? '');
+  const [palette, setPalette] = useState<number | undefined>(undefined);
+  const [cli, setCli] = useState('claude');
+  const cast = useCast();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -40,18 +54,27 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
   const leadOwner = TEAM_LEAD && SEAT_OWNERS[TEAM_LEAD.area];
   const leadId =
     owner.kind === 'teammate' && leadOwner
-      ? seatAgent(leadOwner, officeState.characters.values())
+      ? seatAgent(leadOwner, officeState.characters.values(), officeState.agentSessions)
       : undefined;
   const leadAway = owner.kind === 'teammate' && leadId === undefined;
   const modelName = SEAT_MODELS.find(([k]) => k === model)?.[1] ?? model;
+  // A session's name is picked below, so its title is the seat alone ("두부 · 파트장" -> "파트장").
+  const heading =
+    owner.kind === 'session'
+      ? owner.title.split(' · ').slice(1).join(' · ') || owner.title
+      : owner.title;
   const launch = () => {
     if (owner.kind === 'session') {
       transport.send({
         type: 'resumeConversation',
         sessionId: owner.sessionId,
         directoryPath: owner.directoryPath,
+        nickname: name.trim(),
+        palette,
+        providerId: cli,
       });
-      setModelWhenIn(officeState, owner, model);
+      // Codex runs its own models; /model is Claude Code's.
+      if (cli === 'claude') setModelWhenIn(officeState, owner, model);
     } else if (leadId !== undefined) {
       transport.send({
         type: 'sendChat',
@@ -71,7 +94,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
       data-no-translate
     >
       <div className="seat-launcher-head">
-        <span>{owner.title} 띄우기</span>
+        <span>{heading} 띄우기</span>
         <button type="button" onClick={onClose} aria-label="닫기">
           ✕
         </button>
@@ -84,24 +107,73 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
         </p>
       ) : (
         <>
-          <div className="seat-launcher-models" role="radiogroup" aria-label="모델">
-            {SEAT_MODELS.map(([k, name]) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={model === k}
-                className={model === k ? 'on' : ''}
-                onClick={() => setModel(k as ModelAlias)}
+          {owner.kind === 'session' && (
+            <>
+              <input
+                className="seat-launcher-name"
+                value={name}
+                maxLength={30}
+                placeholder="이름 (비우면 그대로)"
+                aria-label="이름"
+                onChange={(e) => setName(e.target.value)}
+              />
+              <div className="seat-launcher-looks" role="radiogroup" aria-label="캐릭터">
+                {cast.profiles.map((p, i) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={palette === i}
+                    className={`vsc-look-item ${palette === i ? 'vsc-look-on' : ''}`}
+                    onClick={() => setPalette(palette === i ? undefined : i)}
+                  >
+                    <CharacterMugShot palette={i} repeat={0} />
+                    <span>{characterLabel(p, i)}</span>
+                  </button>
+                ))}
+              </div>
+              <div
+                className="seat-launcher-models seat-launcher-clis"
+                role="radiogroup"
+                aria-label="CLI"
               >
-                {name}
-              </button>
-            ))}
-          </div>
+                {SEAT_CLIS.map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={cli === k}
+                    className={cli === k ? 'on' : ''}
+                    onClick={() => setCli(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {cli === 'claude' && (
+            <div className="seat-launcher-models" role="radiogroup" aria-label="모델">
+              {SEAT_MODELS.map(([k, name]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={model === k}
+                  className={model === k ? 'on' : ''}
+                  onClick={() => setModel(k as ModelAlias)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="seat-launcher-note">
-            {owner.kind === 'session'
-              ? '마지막 대화를 이어서 띄우고 이 모델로 바꿔요.'
-              : `${TEAM_LEAD?.name ?? '팀장'}에게 이 모델로 띄워 달라고 보내요.`}
+            {owner.kind !== 'session'
+              ? `${TEAM_LEAD?.name ?? '팀장'}에게 이 모델로 띄워 달라고 보내요.`
+              : cli === 'codex'
+                ? '마지막 대화를 인수인계로 넘겨 Codex로 띄워요(전에 쓰던 Codex 대화가 있으면 이어서).'
+                : '마지막 대화를 이어서 띄우고 이 모델로 바꿔요. 캐릭터를 안 고르면 전과 같아요.'}
           </p>
           <button type="button" className="seat-launcher-go" onClick={launch}>
             띄우기
@@ -119,7 +191,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
 function setModelWhenIn(officeState: OfficeState, owner: SeatOwner, model: ModelAlias): void {
   const started = Date.now();
   const timer = setInterval(() => {
-    const agentId = seatAgent(owner, officeState.characters.values());
+    const agentId = seatAgent(owner, officeState.characters.values(), officeState.agentSessions);
     if (agentId !== undefined) {
       clearInterval(timer);
       setTimeout(() => transport.send({ type: 'setAgentModel', agentId, model }), MODEL_SETTLE_MS);

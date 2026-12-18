@@ -31,15 +31,22 @@ interface SeatCandidate {
   agentName?: string;
 }
 
-/** The office's agent that is this seat's owner, if it is in: a session by its
- *  nickname, a teammate by its name (a lead may give a run a suffix: backend-fix). */
+/** The office's agent that is this seat's owner, if it is in: a session by its id (or one
+ *  paired with it on another CLI, `sessions`: the server's sessionIds per agent), else its
+ *  nickname; a teammate by its name (a lead may give a run a suffix: backend-fix). */
 export function seatAgent(
   owner: SeatOwner,
   characters: Iterable<SeatCandidate>,
+  sessions?: ReadonlyMap<number, readonly string[]>,
 ): number | undefined {
   for (const c of characters) {
     if (c.isSubagent) continue;
-    if (owner.kind === 'session' && c.nickname === owner.name) return c.id;
+    if (
+      owner.kind === 'session' &&
+      (sessions?.get(c.id)?.includes(owner.sessionId) || c.nickname === owner.name)
+    ) {
+      return c.id;
+    }
     if (
       owner.kind === 'teammate' &&
       (c.agentName === owner.name || c.agentName?.startsWith(`${owner.name}-`))

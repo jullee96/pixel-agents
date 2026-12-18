@@ -266,6 +266,11 @@ components:
         providerId:
           type: string
           description: The CLI the agent runs (claude, codex), for its menu's switch (fork).
+        sessionIds:
+          type: array
+          items:
+            type: string
+          description: Fork - the sessions the agent answers for (its own and those paired with it on other CLIs or accounts), for a seat pinned to one.
 
     AgentClosed:
       description: An agent has been removed from the office.
@@ -2624,6 +2629,16 @@ components:
         directoryPath:
           type: string
           description: Path of the Directory the conversation was listed under.
+        palette:
+          type: integer
+          minimum: 0
+          description: Fork (seat launcher) - the character to come back as, instead of the one it wore.
+        nickname:
+          type: string
+          description: Fork (seat launcher) - the name to give it (empty keeps its own).
+        providerId:
+          type: string
+          description: Fork (seat launcher) - the CLI to go on in; another than the conversation's own goes on from a handoff.
 
     SetShowAreas:
       description: Toggle the Areas overlay (translucent rendering on top of the office).
@@ -2685,6 +2700,10 @@ components:
           type: string
         providerId:
           type: string
+        sessionIds:
+          type: array
+          items:
+            type: string
 
     SeatAssignment:
       description: |

@@ -1,3 +1,4 @@
+import { sessionsOf } from './agentSwitch.js';
 import type { AgentState } from './types.js';
 
 /**
@@ -20,5 +21,7 @@ export function agentCreatedMessage(id: number, agent: AgentState): Record<strin
     repeat: agent.repeat,
     seatId: agent.seatId,
     providerId: agent.providerId,
+    // Fork: the sessions it answers for, so a seat pinned to one finds it (seatLaunch).
+    sessionIds: sessionsOf(agent),
   };
 }

@@ -338,7 +338,11 @@ export function ToolOverlay({
                 title={`${owner.title}: 대화 열기 · 없으면 띄우기`}
                 data-no-translate
                 onClick={() => {
-                  const id = seatAgent(owner, officeState.characters.values());
+                  const id = seatAgent(
+                    owner,
+                    officeState.characters.values(),
+                    officeState.agentSessions,
+                  );
                   if (id !== undefined && onOpenChat) {
                     setSeatRoom(null);
                     onOpenChat(id);
