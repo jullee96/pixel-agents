@@ -610,12 +610,15 @@ export function EditorToolbar({
           {/* Furniture items grid — hidden when carpet category is active.
               Thumbnails preview the new-furniture color so you see what places. */}
           {activeCategory !== CARPET_CATEGORY_ID && (
-            <div className="carousel">
+            <div className="carousel items-end">
               {categoryItems.map((entry) => (
                 <ItemSelect
                   key={entry.type}
                   width={thumbSize}
-                  height={thumbSize}
+                  // Tall sprites (trees, plants, lamps) get a taller cell so they aren't shrunk to specks.
+                  height={
+                    entry.sprite.length > entry.sprite[0].length ? thumbSize * 1.5 : thumbSize
+                  }
                   selected={selectedFurnitureType === entry.type}
                   onClick={() => onFurnitureTypeChange(entry.type)}
                   title={entry.label}
