@@ -117,10 +117,14 @@ export function DocDock({ shareTo }: { shareTo: number | null }) {
       )}
       {doc.paths.map((p) => (
         <div key={p} className="dd-page" hidden={p !== doc.active}>
-          <FileViewer path={p} onClose={() => closeDoc(p)} onHide={toggleDoc} />
+          <FileViewer
+            path={p}
+            onClose={() => closeDoc(p)}
+            onHide={toggleDoc}
+            tabsEnd={<ShareButton path={p} agentId={shareTo} />}
+          />
         </div>
       ))}
-      {doc.active && <ShareButton path={doc.active} agentId={shareTo} />}
     </div>
   );
 }

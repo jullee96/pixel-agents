@@ -1,5 +1,6 @@
 import './chatViewer.css';
 
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Markdown } from './Markdown.js';
@@ -54,10 +55,13 @@ export function FileViewer({
   path,
   onClose,
   onHide,
+  tabsEnd,
 }: {
   path: string;
   onClose: () => void;
   onHide?: () => void;
+  /** Shown at the right end of the preview/source tab row (the dock's share button). */
+  tabsEnd?: ReactNode;
 }) {
   const [file, setFile] = useState<{ text?: string; error?: string } | null>(null);
   const [tab, setTab] = useState<'preview' | 'source'>('preview');
@@ -158,6 +162,7 @@ export function FileViewer({
             {t === 'preview' ? '미리보기' : '원본'}
           </button>
         ))}
+        {tabsEnd && <span className="fv-tabs-end">{tabsEnd}</span>}
       </div>
       <div className="fv-body">{body}</div>
     </>
