@@ -125,6 +125,31 @@
   border: 0;
   border-radius: 0;
 }
+/* Docked over the office area (DocDock.tsx): right of the control rail, up to the chat. */
+.vsc.doc-dock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 48px;
+  z-index: 35; /* over the office's overlays (cards, player: 30), under drawers and modals (40+) */
+  width: auto;
+  height: auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+.fv-docked {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 .fv-title {
   display: flex;
   align-items: center;

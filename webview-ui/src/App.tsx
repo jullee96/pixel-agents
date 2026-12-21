@@ -11,6 +11,7 @@ import { type ChatAvatar, ChatWindow, type Mentionable } from './components/Chat
 import { ConnectionIndicator } from './components/ConnectionIndicator.js';
 import { DebugView } from './components/DebugView.js';
 import { DirectoryModal } from './components/DirectoryModal.js';
+import { DocDock, DocToggleButton } from './components/DocDock.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { IntroBubble } from './components/IntroBubble.js';
 import { LoadingScene } from './components/LoadingScene.js';
@@ -682,6 +683,7 @@ function App() {
                     />
                   )}
                   <BuildingMiniButton officeState={officeState} />
+                  <DocToggleButton />
                 </>
               }
             />
@@ -714,6 +716,8 @@ function App() {
             className="absolute inset-0 pointer-events-none"
             style={{ background: 'var(--vignette)' }}
           />
+
+          {!isMobile && <DocDock />}
 
           {editor.isEditMode && editor.isDirty && (
             <EditActionBar editor={editor} editorState={editorState} />

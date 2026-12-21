@@ -14,6 +14,7 @@ import { isKoreanMode } from '../i18n/koreanMode.js';
 import { writeClipboardText } from '../terminal/clipboard.js';
 import { transport } from '../transport/index.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
+import { openDoc } from './docView.js';
 import { FileViewer } from './FileViewer.js';
 import { Markdown } from './Markdown.js';
 
@@ -922,10 +923,13 @@ export function ChatWindow({
       onClick={(e) => {
         e.stopPropagation();
         // Fork: a file path in a message (Markdown.tsx), in the chat or in the viewer itself.
+        // The docked (desktop) chat opens it over the office (DocDock.tsx), the rest in a dialog.
         const link = (e.target as Element).closest<HTMLElement>('[data-open-path]');
         if (!link) return;
         e.preventDefault();
-        setViewing(link.dataset.openPath ?? null);
+        const path = link.dataset.openPath ?? null;
+        if (docked && path) openDoc(path);
+        else setViewing(path);
       }}
     >
       <div className="vsc-head">

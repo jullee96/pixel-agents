@@ -47,9 +47,18 @@ function MaximizeIcon({ on }: { on: boolean }) {
  * A Markdown or HTML file an agent named in the chat, VS Code-style (fork feature): its name
  * and path, a preview and the source on tabs, full screen on a toggle. Markdown renders as
  * the chat does (diagrams too); HTML runs in a sandboxed frame (scripts yes, the office's
- * origin no), so its buttons work but it can't reach the office.
+ * origin no), so its buttons work but it can't reach the office. With `onHide` it is docked
+ * over the office (DocDock.tsx) instead of a dialog: Escape and the hide button tuck it away.
  */
-export function FileViewer({ path, onClose }: { path: string; onClose: () => void }) {
+export function FileViewer({
+  path,
+  onClose,
+  onHide,
+}: {
+  path: string;
+  onClose: () => void;
+  onHide?: () => void;
+}) {
   const [file, setFile] = useState<{ text?: string; error?: string } | null>(null);
   const [tab, setTab] = useState<'preview' | 'source'>('preview');
   const [max, setMax] = useState(false);
@@ -67,11 +76,13 @@ export function FileViewer({ path, onClose }: { path: string; onClose: () => voi
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (e.source === frameRef.current?.contentWindow && e.data === CLOSE_MESSAGE) onClose();
+      if (e.source === frameRef.current?.contentWindow && e.data === CLOSE_MESSAGE) {
+        (onHide ?? onClose)();
+      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onClose]);
+  }, [onClose, onHide]);
 
   let body;
   if (!file) body = <p className="fv-note">불러오는 중…</p>;
@@ -96,26 +107,38 @@ export function FileViewer({ path, onClose }: { path: string; onClose: () => voi
     );
   }
 
-  return (
-    <ViewerDialog className={`fv ${max ? 'fv-max' : ''}`} label={name} onClose={onClose}>
+  const content = (
+    <>
       <div className="fv-title">
         <span className="fv-name">{name}</span>
         <span className="fv-path" title={path}>
           {path}
         </span>
+        {onHide ? (
+          <button
+            type="button"
+            className="fv-icon"
+            title="숨기기 (Esc) · 왼쪽 문서 아이콘으로 다시 열어요"
+            aria-label="숨기기"
+            onClick={onHide}
+          >
+            –
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="fv-icon"
+            title={max ? '원래 크기로' : '전체 화면'}
+            aria-label={max ? '원래 크기로' : '전체 화면'}
+            onClick={() => setMax((m) => !m)}
+          >
+            <MaximizeIcon on={max} />
+          </button>
+        )}
         <button
           type="button"
           className="fv-icon"
-          title={max ? '원래 크기로' : '전체 화면'}
-          aria-label={max ? '원래 크기로' : '전체 화면'}
-          onClick={() => setMax((m) => !m)}
-        >
-          <MaximizeIcon on={max} />
-        </button>
-        <button
-          type="button"
-          className="fv-icon"
-          title="닫기 (Esc)"
+          title={onHide ? '닫기' : '닫기 (Esc)'}
           aria-label="닫기"
           onClick={onClose}
         >
@@ -137,6 +160,28 @@ export function FileViewer({ path, onClose }: { path: string; onClose: () => voi
         ))}
       </div>
       <div className="fv-body">{body}</div>
+    </>
+  );
+
+  if (onHide) {
+    return (
+      <section
+        className="fv fv-docked"
+        aria-label={name}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          onHide();
+        }}
+      >
+        {content}
+      </section>
+    );
+  }
+  return (
+    <ViewerDialog className={`fv ${max ? 'fv-max' : ''}`} label={name} onClose={onClose}>
+      {content}
     </ViewerDialog>
   );
 }

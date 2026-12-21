@@ -145,6 +145,16 @@ export const ICONS = {
   ],
   // A window with its left pane filled (open) or empty (shut): the
   // desktop sidebar's toggle.
+  doc: [
+    '######..',
+    '#....##.',
+    '#.##..##',
+    '#......#',
+    '#.####.#',
+    '#......#',
+    '#.####.#',
+    '########',
+  ],
   sidebarShut: [
     '########',
     '#.#....#',
