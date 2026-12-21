@@ -85,6 +85,7 @@ export const KO: Record<string, string> = {
   'Change nickname': '닉네임 바꾸기',
   'Change role': '역할 바꾸기',
   'Stop work (rest)': '작업 멈추기 (휴식)',
+  'Stop answering (Esc in its terminal)': '답변 멈추기 (터미널에 Esc)',
   'Take this teammate off the screen? It goes on running: to stop it, ask its lead.':
     '이 팀원을 화면에서 지울까요? 실제로는 계속 일합니다. 멈추려면 팀장에게 시키세요.',
   "End this agent's session and take it out of the office? Its conversation stays in Recent conversations, to resume.":

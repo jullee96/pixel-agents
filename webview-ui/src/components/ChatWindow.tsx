@@ -1208,6 +1208,20 @@ export function ChatWindow({
               <PaperclipIcon />
             </button>
             <span className="vsc-hint">{tr(status)}</span>
+            {/* Fork: stop the answer in progress, like Esc in its terminal (the menu's "rest"). */}
+            {working && agentId !== null && (
+              <button
+                type="button"
+                className="vsc-send vsc-stop"
+                onClick={() => transport.send({ type: 'interruptAgent', agentId })}
+                title={tr('Stop answering (Esc in its terminal)')}
+                aria-label={tr('Stop answering (Esc in its terminal)')}
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+                  <rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor" />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="vsc-send"

@@ -1441,6 +1441,13 @@
   color: var(--vsc-faint);
   cursor: default;
 }
+.vsc-stop {
+  background: var(--vsc-border-hi);
+  color: var(--vsc-strong);
+}
+.vsc-stop:hover {
+  background: #c74e39;
+}
 .vsc-question {
   border: 1px solid var(--vsc-border-hi);
   border-radius: 6px;
