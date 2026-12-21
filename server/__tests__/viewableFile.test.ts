@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { VIEWABLE_MAX_BYTES, viewableFile } from '../src/viewableFile.js';
+import { VIEWABLE_MAX_BYTES, viewableDir, viewableFile } from '../src/viewableFile.js';
 
 describe('viewableFile (fork: the chat window file viewer)', () => {
   let home: string;
@@ -88,5 +88,25 @@ describe('viewableFile (fork: the chat window file viewer)', () => {
     expect(viewableFile(path.join(home, 'works/folder.md'), home)).toMatchObject({ status: 403 });
     expect(viewableFile(path.join(home, 'works/none.md'), home)).toMatchObject({ status: 404 });
     expect(viewableFile(path.join(home, 'works/big.md'), home)).toMatchObject({ status: 413 });
+  });
+
+  it('lists a folder for the library: sub-folders and viewable files only, judged like files', () => {
+    // keys (→ ~/.ssh) and escape.md (→ outside) lead somewhere private; renamed.md is a .txt
+    // underneath; .env.md is hidden; notes.txt is not a document.
+    expect(viewableDir(path.join(home, 'works'), home)).toEqual({
+      dirs: ['folder.md', 'site', 'tf'],
+      files: ['big.md', 'exact.md'],
+    });
+    expect(viewableDir(path.join(home, '.pixel-agents/parts'), home)).toEqual({
+      dirs: ['net'],
+      files: [],
+    });
+  });
+
+  it('refuses to list private folders, a file or a relative path', () => {
+    expect(viewableDir(path.join(home, '.pixel-agents'), home)).toMatchObject({ status: 403 });
+    expect(viewableDir(path.join(home, 'works/keys'), home)).toMatchObject({ status: 403 });
+    expect(viewableDir(path.join(home, 'works/tf/README.md'), home)).toMatchObject({ status: 403 });
+    expect(viewableDir('works', home)).toMatchObject({ status: 400 });
   });
 });

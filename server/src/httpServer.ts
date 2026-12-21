@@ -36,7 +36,7 @@ import {
   recordUsageReport,
   usageLimitsMessage,
 } from './usageLimits.js';
-import { viewableFile } from './viewableFile.js';
+import { viewableDir, viewableFile } from './viewableFile.js';
 import {
   bearerTokenValid,
   isAllowedWebSocketOrigin,
@@ -258,6 +258,22 @@ function registerChatUploadRoute(
         .header('Cache-Control', 'no-store')
         .type('text/plain; charset=utf-8')
         .send(body);
+    });
+
+    // Fork: one folder level for the library explorer (same places as the file route).
+    scope.get('/api/chat/dir', async (request, reply) => {
+      const hostname = normalizeHostname(request.headers.host);
+      if (
+        !standaloneTokenValid(request.url, token) ||
+        !hostname ||
+        !allowedHostnames.has(hostname)
+      ) {
+        return reply.code(403).send('Open this from the office (its URL carries the token).');
+      }
+      const asked = new URL(request.url, 'http://localhost').searchParams.get('path') ?? '';
+      const dir = viewableDir(asked);
+      if ('error' in dir) return reply.code(dir.status).send(dir.error);
+      return reply.header('Cache-Control', 'no-store').send(dir);
     });
   });
 }

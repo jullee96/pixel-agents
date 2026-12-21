@@ -1,7 +1,17 @@
 {
   "library": {
     "area": "Library",
-    "url": "https://example.com/team-docs"
+    "url": "https://example.com/team-docs",
+    "folders": [
+      {
+        "name": "Team docs",
+        "path": "/home/you/work/team/docs"
+      },
+      {
+        "name": "Part notes",
+        "path": "/home/you/.pixel-agents/parts"
+      }
+    ]
   },
   "meetingArea": "Meeting room",
   "leadArea": "Lead desk",

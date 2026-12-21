@@ -67,6 +67,9 @@ interface OfficeCanvasProps {
   onOpenChat?: (agentId: number) => void;
   /** Fork: a right-click on an agent opens its menu (at the pointer); else its chat. */
   onAgentMenu?: (agentId: number, x: number, y: number) => void;
+  /** Fork: a tap in the library Area opens the library explorer (desktop); without it, the
+   *  artifact library link opens in a new tab. */
+  onOpenLibrary?: () => void;
 }
 
 export function OfficeCanvas({
@@ -89,6 +92,7 @@ export function OfficeCanvas({
   tapSelectsFirst = false,
   onOpenChat,
   onAgentMenu,
+  onOpenLibrary,
 }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -679,7 +683,8 @@ export function OfficeCanvas({
       const pos = screenToWorld(clientX, clientY);
       if (!pos) return;
 
-      // Fork: a tap inside the library Area opens the artifact library in a new tab.
+      // Fork: a tap inside the library Area opens the library explorer, or (no dock, as on
+      // a phone) the artifact library in a new tab.
       const libTile = screenToTile(clientX, clientY);
       if (
         LIBRARY_AREA_LABEL &&
@@ -687,6 +692,10 @@ export function OfficeCanvas({
         officeState.layout.areaTiles?.[libTile.row * officeState.layout.cols + libTile.col] ===
           LIBRARY_AREA_LABEL
       ) {
+        if (onOpenLibrary) {
+          onOpenLibrary();
+          return;
+        }
         // One way only: window.open with noopener returns null even when it did open
         // the tab, so a "blocked, try an anchor" fallback opened the library twice. An
         // anchor click works where window.open is blocked too.
@@ -778,7 +787,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, tapSelectsFirst],
+    [officeState, onClick, screenToWorld, screenToTile, tapSelectsFirst, onOpenLibrary],
   );
 
   const handleClick = useCallback(

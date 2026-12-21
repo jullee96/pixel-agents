@@ -7,9 +7,11 @@ export interface DocView {
   paths: string[];
   active: string | null;
   open: boolean;
+  /** The library explorer at the dock's left (a tap on the office's library). */
+  explorer: boolean;
 }
 
-let view: DocView = { paths: [], active: null, open: false };
+let view: DocView = { paths: [], active: null, open: false, explorer: false };
 const listeners = new Set<() => void>();
 
 function set(next: DocView): void {
@@ -29,7 +31,13 @@ export function subscribeDoc(l: () => void): () => void {
 /** Opens a document in a new tab, or brings its tab forward if it is already open. */
 export function openDoc(path: string): void {
   const paths = view.paths.includes(path) ? view.paths : [...view.paths, path];
-  set({ paths, active: path, open: true });
+  set({ ...view, paths, active: path, open: true });
+}
+
+export const openLibrary = (): void => set({ ...view, explorer: true, open: true });
+
+export function closeExplorer(): void {
+  set({ ...view, explorer: false, open: view.open && view.paths.length > 0 });
 }
 
 export const showDoc = (path: string): void => set({ ...view, active: path, open: true });
@@ -40,9 +48,9 @@ export function closeDoc(path: string): void {
   if (i < 0) return;
   const paths = view.paths.filter((p) => p !== path);
   const active = view.active === path ? (paths[i] ?? paths[i - 1] ?? null) : view.active;
-  set({ paths, active, open: view.open && paths.length > 0 });
+  set({ ...view, paths, active, open: view.open && (paths.length > 0 || view.explorer) });
 }
 
 export function toggleDoc(): void {
-  if (view.paths.length) set({ ...view, open: !view.open });
+  if (view.paths.length || view.explorer) set({ ...view, open: !view.open });
 }

@@ -474,6 +474,8 @@ export const TERMINAL_LINK_WINDOW_FEATURES = 'noopener,noreferrer';
 export const ARTIFACT_LIBRARY_URL = SITE.library?.url ?? '';
 /** Fork: Area label whose tiles act as the library button (a tap opens ARTIFACT_LIBRARY_URL). */
 export const LIBRARY_AREA_LABEL = SITE.library?.area ?? ''; // '' = no library (site profile)
+/** Fork: folders the library explorer shows as trees (absolute paths, site profile). */
+export const LIBRARY_FOLDERS = SITE.library?.folders ?? [];
 /** THE plain-URL pattern of the terminal pane: one lookup (urlsOnLine) serves
  *  mouse clicks and touch taps, so a URL that is clickable is exactly one that
  *  is tappable. Equivalent to @xterm/addon-web-links' strictUrlRegex. Not

@@ -15,8 +15,10 @@ export type SeatOwner =
   | { kind: 'teammate'; name: string; title: string };
 
 export interface SiteProfile {
-  /** A tap anywhere in this Area opens this link in a new tab (e.g. a shelf of documents). */
-  library?: { area: string; url: string };
+  /** A tap anywhere in this Area opens the library: on a desktop an explorer beside the
+   *  documents, with `url` (e.g. a shelf of shared documents) as a link and `folders` as
+   *  trees whose Markdown/HTML files open in the document dock; on a phone just `url`. */
+  library?: { area: string; url: string; folders?: Array<{ name: string; path: string }> };
   /** The Area where agents that message each other meet at the table. */
   meetingArea?: string;
   /** The Area a team lead sits in. */

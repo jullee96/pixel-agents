@@ -30,9 +30,11 @@ const PIXEL_AGENTS_OPEN = new Set(['handoffs', 'parts']);
 
 export type ViewableFile = { path: string } | { status: number; error: string };
 
-/** The real path of the file `requested` names, when the viewer may show it; else why not
- *  (an HTTP status and a reason). Symlinks are followed before anything is judged. */
-export function viewableFile(requested: string, home: string = os.homedir()): ViewableFile {
+type Refused = { status: number; error: string };
+
+/** The real path of `requested` when it is inside the home folder and outside the private
+ *  ones; else why not. Symlinks are followed before anything is judged. */
+function openPlace(requested: string, home: string): { real: string } | Refused {
   if (!path.isAbsolute(requested) || requested.includes('\0')) {
     return { status: 400, error: 'Not an absolute path.' };
   }
@@ -53,13 +55,69 @@ export function viewableFile(requested: string, home: string = os.homedir()): Vi
   if (SECRET_DIRS.has(top) && !(top === '.pixel-agents' && PIXEL_AGENTS_OPEN.has(sub))) {
     return { status: 403, error: 'That folder is private.' };
   }
+  return { real };
+}
+
+const isPrivateName = (name: string) => name.toLowerCase().startsWith('.env');
+const isViewableName = (name: string) =>
+  !isPrivateName(name) && VIEWABLE_EXTENSIONS.has(path.extname(name).toLowerCase());
+
+/** The real path of the file `requested` names, when the viewer may show it; else why not
+ *  (an HTTP status and a reason). */
+export function viewableFile(requested: string, home: string = os.homedir()): ViewableFile {
+  const place = openPlace(requested, home);
+  if ('error' in place) return place;
+  const { real } = place;
   const name = path.basename(real);
-  if (name.toLowerCase().startsWith('.env')) return { status: 403, error: 'That file is private.' };
-  if (!VIEWABLE_EXTENSIONS.has(path.extname(name).toLowerCase())) {
-    return { status: 403, error: 'Only Markdown and HTML files.' };
-  }
+  if (isPrivateName(name)) return { status: 403, error: 'That file is private.' };
+  if (!isViewableName(name)) return { status: 403, error: 'Only Markdown and HTML files.' };
   const stat = fs.statSync(real);
   if (!stat.isFile()) return { status: 403, error: 'Not a file.' };
   if (stat.size > VIEWABLE_MAX_BYTES) return { status: 413, error: 'Larger than 2 MB.' };
   return { path: real };
+}
+
+/** Folders the library explorer never opens (tooling, not documents). */
+const SKIP_DIRS = new Set(['node_modules', '__pycache__', 'venv']);
+/** A folder lists at most this many folders and files each. */
+export const DIR_MAX_ENTRIES = 500;
+
+export type ViewableDir = { dirs: string[]; files: string[] } | Refused;
+
+/** One level of a folder for the library explorer (fork feature): its sub-folders and the
+ *  files the viewer would show, by name, sorted; hidden ones left out. Same places as
+ *  viewableFile. */
+export function viewableDir(requested: string, home: string = os.homedir()): ViewableDir {
+  const place = openPlace(requested, home);
+  if ('error' in place) return place;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(place.real, { withFileTypes: true });
+  } catch {
+    return { status: 403, error: 'Not a folder.' };
+  }
+  const dirs: string[] = [];
+  const files: string[] = [];
+  for (const e of entries) {
+    if (e.name.startsWith('.')) continue;
+    let isDir = e.isDirectory();
+    let isFile = e.isFile();
+    let realName = e.name;
+    if (e.isSymbolicLink()) {
+      // Judged where it leads, like any path the viewer opens.
+      const target = openPlace(path.join(place.real, e.name), home);
+      if ('error' in target) continue;
+      const stat = fs.statSync(target.real);
+      isDir = stat.isDirectory();
+      isFile = stat.isFile();
+      realName = path.basename(target.real);
+    }
+    if (isDir && !SKIP_DIRS.has(e.name)) dirs.push(e.name);
+    else if (isFile && isViewableName(realName)) files.push(e.name);
+  }
+  const byName = (a: string, b: string) => a.localeCompare(b, 'ko', { numeric: true });
+  return {
+    dirs: dirs.sort(byName).slice(0, DIR_MAX_ENTRIES),
+    files: files.sort(byName).slice(0, DIR_MAX_ENTRIES),
+  };
 }

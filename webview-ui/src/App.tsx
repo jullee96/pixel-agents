@@ -12,6 +12,7 @@ import { ConnectionIndicator } from './components/ConnectionIndicator.js';
 import { DebugView } from './components/DebugView.js';
 import { DirectoryModal } from './components/DirectoryModal.js';
 import { DocDock, DocToggleButton } from './components/DocDock.js';
+import { openLibrary } from './components/docView.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { IntroBubble } from './components/IntroBubble.js';
 import { LoadingScene } from './components/LoadingScene.js';
@@ -661,6 +662,7 @@ function App() {
         tapSelectsFirst={isMobile}
         onOpenChat={openChat}
         onAgentMenu={isMobile ? undefined : (id, x, y) => setAgentMenu({ id, x, y })}
+        onOpenLibrary={isMobile ? undefined : openLibrary}
       />
 
       {!isDebugMode ? (

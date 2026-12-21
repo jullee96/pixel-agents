@@ -4,15 +4,16 @@ import { TERMINAL_SIDEBAR_WIDTH_PX } from '../constants.js';
 import { transport } from '../transport/index.js';
 import { closeDoc, docView, openDoc, showDoc, subscribeDoc, toggleDoc } from './docView.js';
 import { FileViewer } from './FileViewer.js';
+import { LibraryExplorer } from './LibraryExplorer.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
-/** Rail button: hides or shows the docked documents; there only while one is open. */
+/** Rail button: hides or shows the dock; there while a document or the library is open. */
 export function DocToggleButton() {
   const doc = useSyncExternalStore(subscribeDoc, docView);
-  if (!doc.paths.length) return null;
+  if (!doc.paths.length && !doc.explorer) return null;
   const count = doc.paths.length > 1 ? ` (${doc.paths.length})` : '';
   const title = (doc.open ? '문서 숨기기' : '문서 보기') + count;
   return (
@@ -67,12 +68,13 @@ function ShareButton({ path, agentId }: { path: string; agentId: number | null }
 
 /**
  * The documents over the office area, between the control rail and the agent cards (which
- * stay visible). Two or more get editor-style tabs. Every open document stays mounted, so a
- * tab or the whole dock comes back where it was left.
+ * stay visible), with the library explorer at the left when the library was tapped. Two or
+ * more documents get editor-style tabs. Every open document stays mounted, so a tab or the
+ * whole dock comes back where it was left.
  */
 export function DocDock({ shareTo }: { shareTo: number | null }) {
   const doc = useSyncExternalStore(subscribeDoc, docView);
-  if (!doc.paths.length) return null;
+  if (!doc.paths.length && !doc.explorer) return null;
   return (
     <div
       // vsc: the chat's palette and Markdown styles, so the document reads as it does there.
@@ -87,44 +89,50 @@ export function DocDock({ shareTo }: { shareTo: number | null }) {
         openDoc(link.dataset.openPath);
       }}
     >
-      {doc.paths.length > 1 && (
-        <div className="dd-tabs" role="tablist">
-          {doc.paths.map((p) => (
-            <div key={p} className={`dd-tab ${p === doc.active ? 'dd-tab-on' : ''}`}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={p === doc.active}
-                className="dd-tab-name"
-                title={p}
-                onClick={() => showDoc(p)}
-                onAuxClick={(e) => e.button === 1 && closeDoc(p)}
-              >
-                {fileName(p)}
-              </button>
-              <button
-                type="button"
-                className="dd-tab-x"
-                title="닫기"
-                aria-label={`${fileName(p)} 닫기`}
-                onClick={() => closeDoc(p)}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {doc.paths.map((p) => (
-        <div key={p} className="dd-page" hidden={p !== doc.active}>
-          <FileViewer
-            path={p}
-            onClose={() => closeDoc(p)}
-            onHide={toggleDoc}
-            tabsEnd={<ShareButton path={p} agentId={shareTo} />}
-          />
-        </div>
-      ))}
+      {doc.explorer && <LibraryExplorer active={doc.active} />}
+      <div className="dd-editor">
+        {doc.paths.length > 1 && (
+          <div className="dd-tabs" role="tablist">
+            {doc.paths.map((p) => (
+              <div key={p} className={`dd-tab ${p === doc.active ? 'dd-tab-on' : ''}`}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={p === doc.active}
+                  className="dd-tab-name"
+                  title={p}
+                  onClick={() => showDoc(p)}
+                  onAuxClick={(e) => e.button === 1 && closeDoc(p)}
+                >
+                  {fileName(p)}
+                </button>
+                <button
+                  type="button"
+                  className="dd-tab-x"
+                  title="닫기"
+                  aria-label={`${fileName(p)} 닫기`}
+                  onClick={() => closeDoc(p)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {doc.paths.map((p) => (
+          <div key={p} className="dd-page" hidden={p !== doc.active}>
+            <FileViewer
+              path={p}
+              onClose={() => closeDoc(p)}
+              onHide={toggleDoc}
+              tabsEnd={<ShareButton path={p} agentId={shareTo} />}
+            />
+          </div>
+        ))}
+        {!doc.paths.length && (
+          <p className="dd-empty">왼쪽 도서관에서 문서를 고르면 여기 열려요.</p>
+        )}
+      </div>
     </div>
   );
 }
