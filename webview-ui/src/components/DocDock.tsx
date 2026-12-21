@@ -1,15 +1,19 @@
 import { useSyncExternalStore } from 'react';
 
-import { closeDoc, docView, openDoc, subscribeDoc, toggleDoc } from './docView.js';
+import { TERMINAL_SIDEBAR_WIDTH_PX } from '../constants.js';
+import { closeDoc, docView, openDoc, showDoc, subscribeDoc, toggleDoc } from './docView.js';
 import { FileViewer } from './FileViewer.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
-/** Rail button: hides or shows the docked document; there only once one has been opened. */
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/** Rail button: hides or shows the docked documents; there only while one is open. */
 export function DocToggleButton() {
   const doc = useSyncExternalStore(subscribeDoc, docView);
-  if (!doc.path) return null;
-  const title = doc.open ? '문서 숨기기' : '문서 보기';
+  if (!doc.paths.length) return null;
+  const count = doc.paths.length > 1 ? ` (${doc.paths.length})` : '';
+  const title = (doc.open ? '문서 숨기기' : '문서 보기') + count;
   return (
     <Button
       size="icon"
@@ -25,24 +29,61 @@ export function DocToggleButton() {
   );
 }
 
-/** The document over the whole office area, right of the rail. Hidden, it keeps its place. */
+/**
+ * The documents over the office area, between the control rail and the agent cards (which
+ * stay visible). Two or more get editor-style tabs. Every open document stays mounted, so a
+ * tab or the whole dock comes back where it was left.
+ */
 export function DocDock() {
   const doc = useSyncExternalStore(subscribeDoc, docView);
-  if (!doc.path) return null;
+  if (!doc.paths.length) return null;
   return (
     <div
       // vsc: the chat's palette and Markdown styles, so the document reads as it does there.
       className="vsc doc-dock"
+      style={{ right: TERMINAL_SIDEBAR_WIDTH_PX }}
       hidden={!doc.open}
       onClick={(e) => {
-        // A file path inside the document opens in its place (the chat did this for the dialog).
+        // A file path inside a document opens in a tab of its own.
         const link = (e.target as Element).closest<HTMLElement>('[data-open-path]');
         if (!link?.dataset.openPath) return;
         e.preventDefault();
         openDoc(link.dataset.openPath);
       }}
     >
-      <FileViewer key={doc.path} path={doc.path} onClose={closeDoc} onHide={toggleDoc} />
+      {doc.paths.length > 1 && (
+        <div className="dd-tabs" role="tablist">
+          {doc.paths.map((p) => (
+            <div key={p} className={`dd-tab ${p === doc.active ? 'dd-tab-on' : ''}`}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={p === doc.active}
+                className="dd-tab-name"
+                title={p}
+                onClick={() => showDoc(p)}
+                onAuxClick={(e) => e.button === 1 && closeDoc(p)}
+              >
+                {fileName(p)}
+              </button>
+              <button
+                type="button"
+                className="dd-tab-x"
+                title="닫기"
+                aria-label={`${fileName(p)} 닫기`}
+                onClick={() => closeDoc(p)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {doc.paths.map((p) => (
+        <div key={p} className="dd-page" hidden={p !== doc.active}>
+          <FileViewer path={p} onClose={() => closeDoc(p)} onHide={toggleDoc} />
+        </div>
+      ))}
     </div>
   );
 }

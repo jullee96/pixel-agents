@@ -125,7 +125,7 @@
   border: 0;
   border-radius: 0;
 }
-/* Docked over the office area (DocDock.tsx): right of the control rail, up to the chat. */
+/* Docked over the office area (DocDock.tsx): right of the control rail, left of the agent cards (inline). */
 .vsc.doc-dock {
   position: absolute;
   top: 0;
@@ -138,6 +138,61 @@
   border-width: 0 0 0 1px;
   border-radius: 0;
   box-shadow: none;
+}
+.dd-tabs {
+  display: flex;
+  flex-shrink: 0;
+  overflow-x: auto;
+  background: var(--vsc-panel);
+  border-bottom: 1px solid var(--vsc-border);
+}
+.dd-tab {
+  display: flex;
+  align-items: center;
+  max-width: 260px;
+  padding-right: 4px;
+  color: var(--vsc-muted);
+  border-top: 1px solid transparent;
+  border-right: 1px solid var(--vsc-border);
+}
+.dd-tab-on {
+  color: var(--vsc-strong);
+  background: var(--vsc-bg);
+  border-top-color: var(--vsc-accent);
+}
+.dd-tab-name {
+  min-width: 0;
+  padding: 8px 6px 8px 12px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  cursor: pointer;
+}
+.dd-tab-x {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--vsc-muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+.dd-tab:hover .dd-tab-x,
+.dd-tab-on .dd-tab-x {
+  visibility: visible;
+}
+.dd-tab-x:hover {
+  color: var(--vsc-strong);
+  background: rgba(255, 255, 255, 0.08);
+}
+.dd-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 .fv-docked {
   display: flex;
