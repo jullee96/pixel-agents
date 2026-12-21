@@ -1,6 +1,13 @@
 import { Fragment, type ReactNode } from 'react';
 
-import { type Block, type Inline, type ListItem, parseMarkdown } from './markdownParse.js';
+import {
+  type Block,
+  type Inline,
+  isMermaid,
+  type ListItem,
+  parseMarkdown,
+} from './markdownParse.js';
+import { MermaidBlock } from './MermaidBlock.js';
 
 function inline(nodes: Inline[]): ReactNode {
   return nodes.map((n, i) => {
@@ -26,6 +33,13 @@ function inline(nodes: Inline[]): ReactNode {
       case 'link':
         return (
           <a key={i} href={n.href} target="_blank" rel="noreferrer noopener" className="md-link">
+            {inline(n.c)}
+          </a>
+        );
+      case 'file':
+        // Opened by the chat window (a click it catches by data-open-path: FileViewer.tsx).
+        return (
+          <a key={i} href="#" className="md-file" data-open-path={n.path} title={n.path}>
             {inline(n.c)}
           </a>
         );
@@ -74,6 +88,7 @@ function block(b: Block, key: number): ReactNode {
         </p>
       );
     case 'code':
+      if (isMermaid(b)) return <MermaidBlock key={key} code={b.v} />;
       return (
         <pre key={key} className="md-pre">
           <code>{b.v}</code>

@@ -3,6 +3,7 @@ import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import Fastify from 'fastify';
+import * as fs from 'fs';
 
 import { agentCreatedMessage } from './agentMessages.js';
 import { nicknameOf, roleOf } from './agentRoles.js';
@@ -35,6 +36,7 @@ import {
   recordUsageReport,
   usageLimitsMessage,
 } from './usageLimits.js';
+import { viewableFile } from './viewableFile.js';
 import {
   bearerTokenValid,
   isAllowedWebSocketOrigin,
@@ -230,6 +232,32 @@ function registerChatUploadRoute(
       if (!file) return reply.code(404).send('No such upload.');
       if (!file.type.startsWith('image/')) reply.header('Content-Disposition', 'attachment');
       return reply.header('X-Content-Type-Options', 'nosniff').type(file.type).send(file.body);
+    });
+    // A Markdown or HTML file an agent named in the chat, as plain text for the viewer
+    // (never served as HTML here: the viewer shows it in a sandboxed frame).
+    scope.get('/api/chat/file', async (request, reply) => {
+      const hostname = normalizeHostname(request.headers.host);
+      if (
+        !standaloneTokenValid(request.url, token) ||
+        !hostname ||
+        !allowedHostnames.has(hostname)
+      ) {
+        return reply.code(403).send('Open this from the office (its URL carries the token).');
+      }
+      const asked = new URL(request.url, 'http://localhost').searchParams.get('path') ?? '';
+      const file = viewableFile(asked);
+      if ('error' in file) return reply.code(file.status).send(file.error);
+      let body: Buffer;
+      try {
+        body = fs.readFileSync(file.path);
+      } catch {
+        return reply.code(403).send('Unreadable.');
+      }
+      return reply
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Cache-Control', 'no-store')
+        .type('text/plain; charset=utf-8')
+        .send(body);
     });
   });
 }

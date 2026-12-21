@@ -14,6 +14,7 @@ import { isKoreanMode } from '../i18n/koreanMode.js';
 import { writeClipboardText } from '../terminal/clipboard.js';
 import { transport } from '../transport/index.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
+import { FileViewer } from './FileViewer.js';
 import { Markdown } from './Markdown.js';
 
 /** How often an open chat window re-reads the agent's transcript. */
@@ -676,6 +677,8 @@ export function ChatWindow({
   const [target, setTarget] = useState<{ id: number; name: string } | null>(null);
   /** The message count when a message went through the lead (fork); null = none waiting. */
   const [relayedAt, setRelayedAt] = useState<number | null>(null);
+  /** Fork: a Markdown or HTML file from a message, open in the viewer over the office. */
+  const [viewing, setViewing] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -716,7 +719,8 @@ export function ChatWindow({
   useEffect(() => {
     if (!open || docked) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // A file viewer or diagram over the chat (a <dialog>) closes first, on its own.
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       e.stopPropagation();
       closeRef.current();
     };
@@ -737,6 +741,16 @@ export function ChatWindow({
     const list = listRef.current;
     if (list && atBottom.current) list.scrollTop = list.scrollHeight;
   }, [contentKey]);
+  // Fork: diagrams (and images) take their size after that: still the bottom, if it was.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const resized = new ResizeObserver(() => {
+      if (atBottom.current) list.scrollTop = list.scrollHeight;
+    });
+    for (const row of list.children) resized.observe(row);
+    return () => resized.disconnect();
+  }, [contentKey]);
 
   // The box grows with what is typed, up to a third of the screen.
   useLayoutEffect(() => {
@@ -746,7 +760,10 @@ export function ChatWindow({
     el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.33)}px`;
   }, [draft, open]);
 
-  if (agentId === null) return null;
+  if (agentId === null) {
+    if (viewing !== null) setViewing(null);
+    return null;
+  }
 
   const canType = chat !== null && chat.send !== 'none' && !chat.blocked;
   // The "/" menu: while the box holds just "/word" for an agent typed into directly.
@@ -902,7 +919,14 @@ export function ChatWindow({
     <div
       className={`vsc ${docked ? 'vsc-docked' : ''}`}
       data-no-translate
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        // Fork: a file path in a message (Markdown.tsx), in the chat or in the viewer itself.
+        const link = (e.target as Element).closest<HTMLElement>('[data-open-path]');
+        if (!link) return;
+        e.preventDefault();
+        setViewing(link.dataset.openPath ?? null);
+      }}
     >
       <div className="vsc-head">
         {agentId !== null && <LookPicker agentId={agentId} who={faceOf?.(agentId)} />}
@@ -1192,6 +1216,7 @@ export function ChatWindow({
           </div>
         </div>
       </div>
+      {viewing && <FileViewer key={viewing} path={viewing} onClose={() => setViewing(null)} />}
     </div>
   );
   if (docked) return panel;

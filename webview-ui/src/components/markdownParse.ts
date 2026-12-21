@@ -11,7 +11,9 @@ export type Inline =
   | { t: 'strong'; c: Inline[] }
   | { t: 'em'; c: Inline[] }
   | { t: 'del'; c: Inline[] }
-  | { t: 'link'; href: string; c: Inline[] };
+  | { t: 'link'; href: string; c: Inline[] }
+  /** An absolute path to a Markdown or HTML file: opens in the chat's file viewer. */
+  | { t: 'file'; path: string; c: Inline[] };
 
 export interface ListItem {
   depth: number;
@@ -31,9 +33,11 @@ export type Block =
   | { t: 'hr' };
 
 const INLINE =
-  /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  /(`+)([\s\S]*?[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*\s][^*]*?)\*|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|(?<![\w~.:/-])(\/[^\s<>()`'"|*[\]{}]*?\.(?:md|markdown|html?))(?![\w/-]|\.\w)/g;
 
 const SAFE_HREF = /^(https?:|mailto:)/i;
+/** A whole code span or link target that is a viewable file's absolute path. */
+const VIEWABLE_PATH = /^\/\S*\.(?:md|markdown|html?)$/;
 
 /** Inline Markdown in one line of text. */
 export function parseInline(text: string): Inline[] {
@@ -41,15 +45,21 @@ export function parseInline(text: string): Inline[] {
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
     if (m.index > at) out.push({ t: 'text', v: text.slice(at, m.index) });
-    if (m[2] !== undefined) out.push({ t: 'code', v: m[2].trim() || m[2] });
-    else if (m[3] !== undefined) out.push({ t: 'strong', c: parseInline(m[3]) });
+    if (m[2] !== undefined) {
+      const v = m[2].trim() || m[2];
+      out.push(
+        VIEWABLE_PATH.test(v) ? { t: 'file', path: v, c: [{ t: 'code', v }] } : { t: 'code', v },
+      );
+    } else if (m[3] !== undefined) out.push({ t: 'strong', c: parseInline(m[3]) });
     else if (m[4] !== undefined) out.push({ t: 'del', c: parseInline(m[4]) });
     else if (m[5] !== undefined) out.push({ t: 'em', c: parseInline(m[5]) });
     else if (m[6] !== undefined) {
       // Only web and mail links: a javascript: (or any other) scheme stays plain text.
       if (SAFE_HREF.test(m[7])) out.push({ t: 'link', href: m[7], c: parseInline(m[6]) });
+      else if (VIEWABLE_PATH.test(m[7])) out.push({ t: 'file', path: m[7], c: parseInline(m[6]) });
       else out.push({ t: 'text', v: m[0] });
-    } else out.push({ t: 'link', href: m[8], c: [{ t: 'text', v: m[8] }] });
+    } else if (m[8] !== undefined) out.push({ t: 'link', href: m[8], c: [{ t: 'text', v: m[8] }] });
+    else out.push({ t: 'file', path: m[9], c: [{ t: 'text', v: m[9] }] });
     at = m.index + m[0].length;
   }
   if (at < text.length) out.push({ t: 'text', v: text.slice(at) });
@@ -57,6 +67,11 @@ export function parseInline(text: string): Inline[] {
 }
 
 const FENCE = /^\s*(```+|~~~+)\s*([\w+-]*)/;
+
+/** A ```mermaid fence: drawn as a diagram rather than shown as code. */
+export function isMermaid(b: Block): boolean {
+  return b.t === 'code' && b.lang.toLowerCase() === 'mermaid';
+}
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const LIST = /^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/;
