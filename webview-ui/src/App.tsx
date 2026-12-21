@@ -717,7 +717,7 @@ function App() {
             style={{ background: 'var(--vignette)' }}
           />
 
-          {!isMobile && <DocDock />}
+          {!isMobile && <DocDock shareTo={chatDocked ? chatAgentId : null} />}
 
           {editor.isEditMode && editor.isDirty && (
             <EditActionBar editor={editor} editorState={editorState} />

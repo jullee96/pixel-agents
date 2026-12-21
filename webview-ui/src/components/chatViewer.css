@@ -188,6 +188,27 @@
   color: var(--vsc-strong);
   background: rgba(255, 255, 255, 0.08);
 }
+/* Share (DocDock.tsx): bottom right of the document, clear of its scrollbar. */
+.dd-share {
+  position: absolute;
+  right: 28px;
+  bottom: 20px;
+  z-index: 2;
+  padding: 7px 16px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #fff;
+  background: var(--vsc-accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+.dd-share:hover:not(:disabled) {
+  background: var(--vsc-accent-hi);
+}
+.dd-share:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
 .dd-page {
   display: flex;
   flex-direction: column;
