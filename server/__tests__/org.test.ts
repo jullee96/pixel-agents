@@ -4,7 +4,7 @@ import * as path from 'node:path';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { orgMessage, renderOrg, sanitizeOrg, saveOrg } from '../src/org.js';
+import { orgMessage, partMemoryFile, renderOrg, sanitizeOrg, saveOrg } from '../src/org.js';
 
 describe('organization (setup wizard)', () => {
   beforeAll(() => {
@@ -51,5 +51,30 @@ describe('organization (setup wizard)', () => {
     expect(fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf-8')).toBe(
       '# mine\n\n@~/.pixel-agents/org.md\n',
     );
+  });
+  it('keeps deleted parts, and gives every part a memory file once', () => {
+    const home = os.homedir();
+    expect(partMemoryFile('로봇 사업/팀', '예약 파트')).toBe(
+      path.join(home, '.pixel-agents', 'parts', '로봇-사업-팀', '예약-파트.md'),
+    );
+    const org = sanitizeOrg({
+      company: 'c',
+      level: 'division',
+      teams: [{ name: 'T', parts: ['a'], archived: ['b', 'a', 'b'] }],
+    })!;
+    expect(org.teams[0]).toEqual({ name: 'T', parts: ['a'], archived: ['b'] });
+
+    saveOrg(org);
+    const a = partMemoryFile('T', 'a');
+    expect(fs.readFileSync(a, 'utf-8')).toContain('## 지금 상태');
+    expect(fs.existsSync(partMemoryFile('T', 'b'))).toBe(true);
+    fs.writeFileSync(a, 'kept');
+    saveOrg(org);
+    expect(fs.readFileSync(a, 'utf-8')).toBe('kept');
+
+    const md = renderOrg(org);
+    expect(md).toContain('- `T`: `a`');
+    expect(md).toContain('  - `a`: `~/.pixel-agents/parts/T/a.md`');
+    expect(md).toContain('  - `T` `b`: `~/.pixel-agents/parts/T/b.md`');
   });
 });

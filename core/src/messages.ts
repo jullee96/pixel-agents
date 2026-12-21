@@ -685,6 +685,7 @@ export interface OrgLoaded {
   type: 'orgLoaded';
   org?: Org;
   dismissed: boolean;
+  seatNames?: Record<string, string>;
 }
 
 export interface Org {
@@ -698,6 +699,7 @@ export type OrgLevel = 'division' | 'team' | 'part' | 'member';
 export interface OrgTeam {
   name: string;
   parts: string[];
+  archived?: string[];
 }
 
 export interface AgentFiles {

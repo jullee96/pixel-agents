@@ -2138,6 +2138,14 @@ components:
           type: array
           items:
             type: string
+        archived:
+          description: >-
+            Parts deleted from the office (fork feature): gone from its rooms
+            and seats, but their memory files and conversations are kept and
+            they can be restored.
+          type: array
+          items:
+            type: string
 
     Org:
       description: >-
@@ -2172,6 +2180,13 @@ components:
           $ref: '#/components/schemas/Org'
         dismissed:
           type: boolean
+        seatNames:
+          description: >-
+            The name last given to an agent in each role (its nickname), by
+            role, so a seat shows it while that agent is away.
+          type: object
+          additionalProperties:
+            type: string
 
     SaveOrg:
       description: >-

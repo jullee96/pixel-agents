@@ -87,6 +87,16 @@ export function seatTitle(owner: SeatOwner): string {
   return owner.title.split(' · ').slice(1).join(' · ') || owner.title;
 }
 
+/** The name a seat shows while its agent is away: the nickname last given to an agent in
+ *  its role (orgStore's seatNames), else the name in its title (often the character's). */
+export function seatName(
+  owner: SeatOwner,
+  names: Readonly<Record<string, string>> = orgState()?.seatNames ?? {},
+): string {
+  const titled = owner.title.includes(' · ') ? owner.title.split(' · ')[0] : '';
+  return names[seatTitle(owner)] || titled;
+}
+
 const DEFAULT_REQUEST =
   '사무실 {room} 태그에서 요청: {title}을(를) {model}로 띄워 줘. 이미 떠 있으면 그대로 둬.';
 
@@ -111,9 +121,9 @@ export function seatLabel(
 ): string {
   const room = seatRoomFor(ch, sessions, owners);
   const owner = room ? owners[room] : undefined;
-  const [name, ...parts] = owner?.title.split(' · ') ?? [];
-  const title = parts.join(' · ');
-  return [ch.nickname || (title && name), ch.role || title].filter(Boolean).join(' · ');
+  const title = owner ? owner.title.split(' · ').slice(1).join(' · ') : '';
+  const name = owner && title ? seatName(owner) : '';
+  return [ch.nickname || name, ch.role || title].filter(Boolean).join(' · ');
 }
 
 /** A role or pinned session distinguishes agents sharing a nickname. */

@@ -391,6 +391,8 @@ export function handleClientMessage(
       if (role && launchedAgent) {
         store.broadcast({ type: 'agentRole', id: launched, role: saveRole(launchedAgent, role) });
       }
+      // Fork: seats show the name last given in each role (orgMessage's seatNames).
+      if (nickname || role) store.broadcast(orgMessage());
       const recent = recordCharacterUse(picked);
       if (recent) store.broadcast(recent);
       break;
@@ -562,6 +564,7 @@ export function handleClientMessage(
       if (!agent || typeof msg.role !== 'string') break;
       const role = saveRole(agent, msg.role);
       store.broadcast({ type: 'agentRole', id: agent.id, role });
+      store.broadcast(orgMessage()); // seat names follow roles
       if (role && msg.notify === true) typeIntoAgent(ctx, agent.id, roleNotice(role));
       break;
     }
@@ -573,6 +576,7 @@ export function handleClientMessage(
       saveNickname(agent, msg.nickname);
       const nickname = nicknameOf(agent, getHookProvider());
       store.broadcast({ type: 'agentNickname', id: agent.id, nickname });
+      store.broadcast(orgMessage()); // seat names follow nicknames
       break;
     }
 

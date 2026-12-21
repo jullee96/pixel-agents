@@ -24,18 +24,19 @@ import {
   TOOL_OVERLAY_VERTICAL_OFFSET,
 } from '../../constants.js';
 import type { SubagentCharacter } from '../../hooks/useExtensionMessages.js';
-import { orgState, subscribeOrg } from '../../org/orgStore.js';
+import { archivedParts, isOrgPart, orgState, subscribeOrg } from '../../org/orgStore.js';
 import { ContextBar } from '../ContextBar.js';
 import { contextLeft } from '../contextGauge.js';
 import { sittingOffsetPx } from '../engine/characters.js';
 import type { OfficeState } from '../engine/officeState.js';
 import { partAreaOf } from '../engine/partAreas.js';
 import { overlayProjection } from '../projection.js';
-import { seatAgent, seatOwners, seatRoomFor, seatTitle } from '../seatLaunch.js';
+import { seatAgent, seatName, seatOwners, seatRoomFor, seatTitle } from '../seatLaunch.js';
 import { getCachedSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } from '../sprites/spriteData.js';
 import type { OfficeLayout, ToolActivity } from '../types.js';
 import { CharacterState, TILE_SIZE, TileType } from '../types.js';
+import { PartDeleteConfirm } from './PartDeleteConfirm.js';
 import { SeatLauncher } from './SeatLauncher.js';
 
 // Both turn-end states show the green checkmark bubble. A finished turn (Stop)
@@ -180,6 +181,8 @@ export function ToolOverlay({
   const org = useSyncExternalStore(subscribeOrg, orgState);
   const owners = seatOwners(org?.org);
   const [seatRoom, setSeatRoom] = useState<string | null>(null);
+  /** Fork: the part whose delete confirmation is open (its tag was right-clicked). */
+  const [partMenu, setPartMenu] = useState<string | null>(null);
   useEffect(() => {
     let rafId = 0;
     const tick = () => {
@@ -236,8 +239,10 @@ export function ToolOverlay({
     return a && b ? [{ key: `${link.from}-${link.to}-${i}`, a, b }] : [];
   });
 
-  const signs = roomSigns(officeState.getLayout());
-  const boards = partBoards(officeState.getLayout());
+  // Fork: a deleted part's tag and board are hidden (its memory and history stay).
+  const hiddenParts = archivedParts(orgState()?.org);
+  const signs = roomSigns(officeState.getLayout()).filter((s) => !hiddenParts.has(s.label));
+  const boards = partBoards(officeState.getLayout()).filter((b) => !hiddenParts.has(b.label));
   const placed = new Set(boards.map((b) => b.label));
   const extraBoards = signs.filter((s) => owners[s.label] && !placed.has(s.label));
 
@@ -349,8 +354,14 @@ export function ToolOverlay({
                 type="button"
                 className="room-sign room-sign-btn absolute -translate-x-1/2 -translate-y-1/2 pointer-events-auto whitespace-nowrap"
                 style={style}
-                title={`${owner.title}: 대화 열기 · 없으면 띄우기`}
+                title={`${owner.kind === 'teammate' ? owner.title : [seatName(owner), seatTitle(owner)].filter(Boolean).join(' · ')}: 대화 열기 · 없으면 띄우기`}
                 data-no-translate
+                onContextMenu={(e) => {
+                  if (!isOrgPart(orgState()?.org, sign.label)) return;
+                  e.preventDefault();
+                  setSeatRoom(null);
+                  setPartMenu(sign.label);
+                }}
                 onClick={() => {
                   const id = seatAgent(
                     owner,
@@ -376,6 +387,16 @@ export function ToolOverlay({
                     y={(containerRef.current?.getBoundingClientRect().top ?? 0) + style.top + 18}
                     officeState={officeState}
                     onClose={() => setSeatRoom(null)}
+                  />,
+                  document.body,
+                )}
+              {partMenu === sign.label &&
+                createPortal(
+                  <PartDeleteConfirm
+                    part={sign.label}
+                    x={(containerRef.current?.getBoundingClientRect().left ?? 0) + style.left}
+                    y={(containerRef.current?.getBoundingClientRect().top ?? 0) + style.top + 18}
+                    onClose={() => setPartMenu(null)}
                   />,
                   document.body,
                 )}

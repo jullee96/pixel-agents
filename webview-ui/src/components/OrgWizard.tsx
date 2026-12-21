@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import type { Org, OrgLevel } from '../../../core/src/messages.js';
+import { wizardTeams } from '../org/orgStore.js';
 import { transport } from '../transport/index.js';
 import { Button } from './ui/Button.js';
 import { Modal } from './ui/Modal.js';
@@ -72,7 +73,8 @@ export function OrgWizard({ isOpen, org, auto, onClose }: OrgWizardProps) {
       org: {
         company: company.trim(),
         level: level!,
-        teams: hasTeams ? teams.map((name) => ({ name, parts: lines(parts[name] ?? '') })) : [],
+        // Fork: a part dropped here is archived (memory kept), and typed back it returns.
+        teams: hasTeams ? wizardTeams(org, teams, (name) => lines(parts[name] ?? '')) : [],
       },
     });
     onClose();
@@ -142,6 +144,26 @@ export function OrgWizard({ isOpen, org, auto, onClose }: OrgWizardProps) {
                 onChange={(e) => setParts({ ...parts, [name]: e.target.value })}
                 className={FIELD}
               />
+              {/* Fork: deleted parts, kept with their memory: one click types it back. */}
+              {(org?.teams.find((t) => t.name === name)?.archived ?? [])
+                .filter((p) => !lines(parts[name] ?? '').includes(p))
+                .map((p) => (
+                  <span key={p} className="flex items-center gap-4 text-xs" data-no-translate>
+                    삭제한 파트: {p}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setParts({
+                          ...parts,
+                          [name]: [...lines(parts[name] ?? ''), p].join('\n'),
+                        })
+                      }
+                    >
+                      되살리기
+                    </Button>
+                  </span>
+                ))}
             </label>
           ))}
         <span className="flex justify-between gap-4">

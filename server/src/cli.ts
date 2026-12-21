@@ -36,6 +36,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
+import { refreshOrgFiles } from './org.js';
 import {
   claudeProvider,
   codexProvider,
@@ -278,6 +279,13 @@ async function main(): Promise<void> {
   } catch (err) {
     console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
+  }
+
+  // Fork: an organization saved by an older server gets today's org.md and part memory.
+  try {
+    refreshOrgFiles();
+  } catch (err) {
+    console.error(`[Pixel Agents] Org: refresh failed: ${String(err)}`);
   }
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories

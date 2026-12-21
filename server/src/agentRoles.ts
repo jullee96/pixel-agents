@@ -37,6 +37,8 @@ function agentTexts(file: string, maxChars: number) {
   };
   return {
     of: (agent: Keyed): string => all()[roleKey(agent)] ?? '',
+    /** Every saved text by key, oldest first (a key keeps its place when it changes). */
+    entries: (): Array<[string, string]> => Object.entries(all()),
     /** Saves (or with '' clears) the text; returns it as stored. */
     save(agent: Keyed, text: string): string {
       const clean = text.replace(/\s+/g, ' ').trim().slice(0, maxChars);
@@ -54,6 +56,18 @@ const roles = agentTexts('agent-roles.json', 60);
 const nicknames = agentTexts('agent-nicknames.json', 30);
 
 export const roleOf = roles.of;
+
+/** Fork: the name last given to an agent in each role, by role (a seat shows it while
+ *  that agent is away). Later saves win: a key keeps its place, so this is "newest key". */
+export function nicknamesByRole(): Record<string, string> {
+  const roleByKey = new Map(roles.entries());
+  const out: Record<string, string> = {};
+  for (const [key, nickname] of nicknames.entries()) {
+    const role = roleByKey.get(key);
+    if (role && nickname) out[role] = nickname;
+  }
+  return out;
+}
 export const saveRole = roles.save;
 export const saveNickname = nicknames.save;
 

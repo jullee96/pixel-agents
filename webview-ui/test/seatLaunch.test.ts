@@ -4,6 +4,7 @@ import type { SeatOwner } from '../src/office/seatLaunch.js';
 import {
   seatAgent,
   seatLabel,
+  seatName,
   seatOwners,
   seatRoomFor,
   teammateRequest,
@@ -45,9 +46,9 @@ describe('seatAgent', () => {
       [5, [lead.sessionId]],
       [6, ['codex-1', lead.sessionId]],
     ]);
-    const renamed = [{ id: 5, nickname: '두부' }];
+    const renamed = [{ id: 5, nickname: '하나' }];
     expect(seatAgent(lead, renamed, sessions)).toBe(5);
-    expect(seatAgent(lead, [{ id: 6, nickname: '두부' }], sessions)).toBe(6);
+    expect(seatAgent(lead, [{ id: 6, nickname: '하나' }], sessions)).toBe(6);
     expect(seatAgent(lead, renamed)).toBeUndefined();
   });
 
@@ -114,4 +115,13 @@ it('adds wizard part seats with their team directory and keeps configured sessio
   expect(
     seatRoomFor({ id: 3, nickname: 'renamed' }, new Map([[3, [lead.sessionId]]]), owners),
   ).toBe('TF팀 팀장석');
+});
+
+describe('seatName', () => {
+  const owner: SeatOwner = { kind: 'teammate', name: 'a-part', title: '하나 · A 파트장' };
+  it('shows the name last given in the role over the character in the title', () => {
+    expect(seatName(owner, { 'A 파트장': '둘' })).toBe('둘');
+    expect(seatName(owner, {})).toBe('하나');
+    expect(seatName({ ...owner, title: 'A 파트장' }, {})).toBe('');
+  });
 });

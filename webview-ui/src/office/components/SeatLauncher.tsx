@@ -10,6 +10,7 @@ import type { SeatOwner } from '../seatLaunch.js';
 import {
   SEAT_MODELS,
   seatAgent,
+  seatName,
   seatOwners,
   seatTitle,
   TEAM_LEAD,
@@ -45,9 +46,8 @@ const SEAT_CLIS: ReadonlyArray<readonly [string, string]> = [
 export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherProps) {
   const owner = seatOwners()[room];
   const [model, setModel] = useState<ModelAlias>('opus');
-  const [name, setName] = useState(() =>
-    owner?.title.includes(' · ') ? owner.title.split(' · ')[0] : (owner?.name ?? ''),
-  );
+  // The name last given in this seat's role wins over the character's name in its title.
+  const [name, setName] = useState(() => (owner ? seatName(owner) || owner.name : ''));
   const [palette, setPalette] = useState<number | undefined>(undefined);
   const [cli, setCli] = useState('claude');
   const cast = useCast();
@@ -85,8 +85,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
         type: 'launchAgent',
         directoryPath: owner.directoryPath || undefined,
         providerId: cli === 'codex' ? 'codex' : 'claude',
-        nickname:
-          name.trim() || (owner.title.includes(' · ') ? owner.title.split(' · ')[0] : undefined),
+        nickname: name.trim() || seatName(owner) || undefined,
         role: heading,
         palette,
         model: cli === 'codex' ? codexModel || undefined : model,
