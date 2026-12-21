@@ -2,12 +2,251 @@
   "id": "XMAS_TREE",
   "name": "Christmas Tree",
   "category": "decor",
-  "type": "asset",
+  "type": "group",
+  "groupType": "animation",
   "canPlaceOnWalls": false,
   "canPlaceOnSurfaces": false,
   "backgroundTiles": 2,
-  "width": 32,
-  "height": 48,
-  "footprintW": 2,
-  "footprintH": 3
+  "members": [
+    {
+      "type": "asset",
+      "id": "XMAS_TREE",
+      "file": "XMAS_TREE.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 0
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_2",
+      "file": "XMAS_TREE_2.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 1
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_3",
+      "file": "XMAS_TREE_3.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 2
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_4",
+      "file": "XMAS_TREE_4.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 3
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_5",
+      "file": "XMAS_TREE_5.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 4
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_6",
+      "file": "XMAS_TREE_6.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 5
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_7",
+      "file": "XMAS_TREE_7.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 6
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_8",
+      "file": "XMAS_TREE_8.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 7
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_9",
+      "file": "XMAS_TREE_9.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 8
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_10",
+      "file": "XMAS_TREE_10.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 9
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_11",
+      "file": "XMAS_TREE_11.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 10
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_12",
+      "file": "XMAS_TREE_12.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 11
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_13",
+      "file": "XMAS_TREE_13.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 12
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_14",
+      "file": "XMAS_TREE_14.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 13
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_15",
+      "file": "XMAS_TREE_15.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 14
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_16",
+      "file": "XMAS_TREE_16.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 15
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_17",
+      "file": "XMAS_TREE_17.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 16
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_18",
+      "file": "XMAS_TREE_18.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 17
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_19",
+      "file": "XMAS_TREE_19.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 18
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_20",
+      "file": "XMAS_TREE_20.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 19
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_21",
+      "file": "XMAS_TREE_21.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 20
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_22",
+      "file": "XMAS_TREE_22.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 21
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_23",
+      "file": "XMAS_TREE_23.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 22
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_TREE_24",
+      "file": "XMAS_TREE_24.png",
+      "width": 48,
+      "height": 64,
+      "footprintW": 3,
+      "footprintH": 4,
+      "frame": 23
+    }
+  ]
 }

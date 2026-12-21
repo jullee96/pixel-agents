@@ -1006,21 +1006,22 @@ export class OfficeState {
   /** Rebuild furniture instances with auto-state applied (a working agent's PC turns ON) */
   private rebuildFurnitureInstances(lit = this.litWorkstations()): void {
     this.litPcs = lit;
-    if (lit.size === 0) {
-      this.furniture = layoutToFurnitureInstances(this.layout.furniture);
-      return;
-    }
 
     // Build modified furniture list with auto-state and animation applied
     const animFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);
+    const frameOf = (type: string): string => {
+      const frames = getAnimationFrames(type);
+      return frames && frames.length > 1 ? frames[animFrame % frames.length] : type;
+    };
     const modifiedFurniture: PlacedFurniture[] = this.layout.furniture.map((item) => {
-      if (!lit.has(item.uid)) return item;
-      let onType = getOnStateType(item.type);
+      if (!lit.has(item.uid)) {
+        // Decor with its own animation (no on/off state, e.g. the Christmas tree) always plays.
+        const type = frameOf(item.type);
+        return type === item.type ? item : { ...item, type };
+      }
+      const onType = getOnStateType(item.type);
       if (onType === item.type) return item;
-      // Check if the on-state type has animation frames
-      const frames = getAnimationFrames(onType);
-      if (frames && frames.length > 1) onType = frames[animFrame % frames.length];
-      return { ...item, type: onType };
+      return { ...item, type: frameOf(onType) };
     });
 
     this.furniture = layoutToFurnitureInstances(modifiedFurniture);
