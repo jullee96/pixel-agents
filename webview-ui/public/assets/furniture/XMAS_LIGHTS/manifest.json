@@ -1,0 +1,92 @@
+{
+  "id": "XMAS_LIGHTS",
+  "name": "String Lights",
+  "category": "wall",
+  "type": "group",
+  "groupType": "animation",
+  "canPlaceOnWalls": true,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 0,
+  "members": [
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS",
+      "file": "XMAS_LIGHTS.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 0
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_2",
+      "file": "XMAS_LIGHTS_2.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 1
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_3",
+      "file": "XMAS_LIGHTS_3.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 2
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_4",
+      "file": "XMAS_LIGHTS_4.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 3
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_5",
+      "file": "XMAS_LIGHTS_5.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 4
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_6",
+      "file": "XMAS_LIGHTS_6.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 5
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_7",
+      "file": "XMAS_LIGHTS_7.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 6
+    },
+    {
+      "type": "asset",
+      "id": "XMAS_LIGHTS_8",
+      "file": "XMAS_LIGHTS_8.png",
+      "width": 16,
+      "height": 32,
+      "footprintW": 1,
+      "footprintH": 2,
+      "frame": 7
+    }
+  ]
+}
