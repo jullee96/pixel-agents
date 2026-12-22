@@ -3,12 +3,11 @@ import { useEffect, useState } from 'react';
 import { useCast } from '../../characters/castStore.js';
 import { characterLabel } from '../../characters/profiles.js';
 import { CharacterMugShot } from '../../components/CharacterMugShot.js';
-import { type ModelAlias, useModelChoices } from '../../components/modelNames.js';
+import { noteCatalog, useModelChoices } from '../../components/modelNames.js';
 import { transport } from '../../transport/index.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { SeatOwner } from '../seatLaunch.js';
 import {
-  SEAT_MODELS,
   seatAgent,
   seatName,
   seatOwners,
@@ -44,10 +43,14 @@ const SEAT_CLIS: ReadonlyArray<readonly [string, string]> = [
  * picks its name, its character (none = the one it wore) and the CLI to come back in.
  */
 export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherProps) {
-  // The buttons show the version agents run now; the lead's request keeps the plain name.
+  // Claude Code's model list (Opus 5.6 the day it has it); Opus until another is picked.
   const modelChoices = useModelChoices();
   const owner = seatOwners()[room];
-  const [model, setModel] = useState<ModelAlias>('opus');
+  const [picked, setModel] = useState<string | null>(null);
+  const model =
+    picked ??
+    modelChoices.find((c) => c.alias === 'opus' || c.alias.startsWith('claude-opus'))?.alias ??
+    'opus';
   // The name last given in this seat's role wins over the character's name in its title.
   const [name, setName] = useState(() => (owner ? seatName(owner) || owner.name : ''));
   const [palette, setPalette] = useState<number | undefined>(undefined);
@@ -56,13 +59,14 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
   const [codexModels, setCodexModels] = useState<string[]>([]);
   const [codexModel, setCodexModel] = useState('');
   useEffect(() => {
-    if (cli !== 'codex') return;
     const off = transport.onMessage((msg) => {
-      if (msg.type === 'agentModel' && msg.agentId === 0) setCodexModels(msg.codexModels ?? []);
+      if (msg.type !== 'agentModel' || msg.agentId !== 0) return;
+      setCodexModels(msg.codexModels ?? []);
+      noteCatalog(msg.claudeModels);
     });
     transport.send({ type: 'requestAgentModel', agentId: 0 });
     return off;
-  }, [cli]);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -78,7 +82,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
       ? seatAgent(leadOwner, officeState.characters.values(), officeState.agentSessions)
       : undefined;
   const leadAway = owner.kind === 'teammate' && leadId === undefined;
-  const modelName = SEAT_MODELS.find(([k]) => k === model)?.[1] ?? model;
+  const modelName = modelChoices.find((c) => c.alias === model)?.label ?? model;
   // A session's name is picked below, so its title is the seat alone ("두부 · 파트장" -> "파트장").
   const heading = owner.kind === 'teammate' ? owner.title : seatTitle(owner);
   const launch = () => {
@@ -198,16 +202,16 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
           )}
           {cli === 'claude' && (
             <div className="seat-launcher-models" role="radiogroup" aria-label="모델">
-              {SEAT_MODELS.map(([k, name]) => (
+              {modelChoices.map(({ alias, label }) => (
                 <button
-                  key={k}
+                  key={alias}
                   type="button"
                   role="radio"
-                  aria-checked={model === k}
-                  className={model === k ? 'on' : ''}
-                  onClick={() => setModel(k as ModelAlias)}
+                  aria-checked={model === alias}
+                  className={model === alias ? 'on' : ''}
+                  onClick={() => setModel(alias)}
                 >
-                  {modelChoices.find((c) => c.alias === k)?.label ?? name}
+                  {label}
                 </button>
               ))}
             </div>
@@ -234,7 +238,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
  *  its model is set (/model typed into it, as the agent menu does). */
 // ponytail: a fixed settle delay; a very long transcript (hundreds of MB) may
 // still be loading then and miss the /model. Pick the model from the agent menu if so.
-function setModelWhenIn(officeState: OfficeState, owner: SeatOwner, model: ModelAlias): void {
+function setModelWhenIn(officeState: OfficeState, owner: SeatOwner, model: string): void {
   const started = Date.now();
   const timer = setInterval(() => {
     const agentId = seatAgent(owner, officeState.characters.values(), officeState.agentSessions);

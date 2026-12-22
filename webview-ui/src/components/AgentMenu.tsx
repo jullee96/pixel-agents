@@ -8,7 +8,13 @@ import { isKoreanMode } from '../i18n/koreanMode.js';
 import { transport } from '../transport/index.js';
 import { claudeAccounts, subscribeUsage } from '../usage/usageStore.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
-import { modelLabel, useModelChoices } from './modelNames.js';
+import {
+  isCurrentModel,
+  modelLabel,
+  noteCatalog,
+  useModelChoices,
+  useOlderModels,
+} from './modelNames.js';
 
 /** Its own words through 한국어 mode's dictionary: the menu holds the user's names and roles,
  *  so it is never run through the page translator (as the chat window). */
@@ -54,6 +60,8 @@ export function AgentMenu({
   onClose,
 }: AgentMenuProps) {
   const modelChoices = useModelChoices();
+  const olderModels = useOlderModels();
+  const [showOlder, setShowOlder] = useState(false);
   const cast = useCast();
   const [panel, setPanel] = useState<Panel>('main');
   const [text, setText] = useState('');
@@ -78,6 +86,7 @@ export function AgentMenu({
       if (msg.type === 'agentModel' && msg.agentId === agentId) {
         setModel(msg.model);
         if (codex) setCodexModels(msg.codexModels ?? []);
+        noteCatalog(msg.claudeModels);
       }
     });
     transport.send({ type: 'requestAgentModel', agentId });
@@ -283,17 +292,24 @@ export function AgentMenu({
                 : 'Typed into its terminal as /model: from its next reply on.',
             )}
           </p>
-          {modelChoices.map(({ alias, label }) => (
+          {[...modelChoices, ...(showOlder ? olderModels : [])].map(({ alias, label }) => (
             <button
               key={alias}
               type="button"
-              className={model?.includes(alias) ? 'agent-menu-primary' : undefined}
+              className={isCurrentModel(alias, model ?? '') ? 'agent-menu-primary' : undefined}
               onClick={() => done({ type: 'setAgentModel', agentId, model: alias })}
             >
               {label}
-              {model?.includes(alias) ? ` (${tr('now')}: ${modelLabel(model)})` : ''}
+              {isCurrentModel(alias, model ?? '')
+                ? ` (${tr('now')}: ${modelLabel(model ?? '')})`
+                : ''}
             </button>
           ))}
+          {olderModels.length > 0 && (
+            <button type="button" onClick={() => setShowOlder((s) => !s)}>
+              {showOlder ? '이전 모델 접기 ▴' : `이전 모델 ${olderModels.length}개 ▾`}
+            </button>
+          )}
         </div>
       )}
 

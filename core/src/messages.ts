@@ -677,8 +677,15 @@ export type ClaudeLoginState = 'waiting' | 'done' | 'failed';
 export interface AgentModel {
   type: 'agentModel';
   codexModels?: string[];
+  claudeModels?: AnonymousSchema_368[];
   agentId: number;
   model: string;
+}
+
+export interface AnonymousSchema_368 {
+  id: string;
+  name: string;
+  main: boolean;
 }
 
 export interface OrgLoaded {

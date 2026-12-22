@@ -2264,7 +2264,9 @@ components:
     AgentModel:
       description: >-
         The model of an agent's last reply, as its transcript recorded it (e.g.
-        claude-opus-5-5); '' = not known yet.
+        claude-opus-5-5); '' = not known yet. For a Claude agent (and agentId 0,
+        a launch to come), the models Claude Code's own /model picker offers its
+        account, from the catalog Claude Code keeps refreshing.
       type: object
       additionalProperties: false
       required: [type, agentId, model]
@@ -2275,6 +2277,19 @@ components:
           type: array
           items:
             type: string
+        claudeModels:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, main]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              main:
+                type: boolean
         agentId:
           type: integer
         model:
@@ -2283,7 +2298,8 @@ components:
     SetAgentModel:
       description: >-
         Resume Codex on a selected model when idle, use /model in an agent's
-        own Claude Code terminal, from its next reply on; for a Teammate, whose
+        own Claude Code terminal (an alias or a model id from its catalog), from
+        its next reply on; for a Teammate, whose
         model its Lead picks when it starts it, a request to the Lead.
       type: object
       additionalProperties: false

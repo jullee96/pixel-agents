@@ -4,7 +4,7 @@ import * as path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { codexModels, lastModel } from '../src/agentModel.js';
+import { claudeModels, codexModels, isClaudeModel, lastModel } from '../src/agentModel.js';
 
 const write = (lines: unknown[]) => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-model-')), 's.jsonl');
@@ -46,4 +46,40 @@ it('offers only listed Codex models and handles missing caches', () => {
     }),
   );
   expect(codexModels(home)).toEqual(['example-1.2']);
+});
+
+it("offers Claude Code's catalog for the account, newest file first, ids it can type safely", () => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-claude-'));
+  expect(claudeModels(config)).toEqual([]);
+  const dir = path.join(config, 'cache', 'model-catalog');
+  fs.mkdirSync(dir, { recursive: true });
+  const catalog = (models: unknown[]) => JSON.stringify({ catalog: { config: { models } } });
+  fs.writeFileSync(
+    path.join(dir, 'org-old-cc.json'),
+    catalog([{ id: 'claude-opus-5-5', name: 'Opus 5.5', section: 'main' }]),
+  );
+  fs.utimesSync(path.join(dir, 'org-old-cc.json'), 1, 1);
+  fs.writeFileSync(
+    path.join(dir, 'tok-x-cc.json'),
+    catalog([{ id: 'claude-tok-1', section: 'main' }]),
+  );
+  fs.writeFileSync(path.join(dir, 'org-cc.badges.json'), '{}');
+  fs.writeFileSync(
+    path.join(dir, 'org-new-cc.json'),
+    catalog([
+      { id: 'claude-opus-5-6', name: 'Opus 5.6', section: 'main' },
+      { id: 'claude-opus-4-8', name: 'Opus 4.8', section: 'overflow' },
+      { id: 'claude-x; rm -rf ~', name: 'bad', section: 'main' },
+      { id: 'claude-sonnet-5-5', section: 'main' },
+    ]),
+  );
+  expect(claudeModels(config)).toEqual([
+    { id: 'claude-opus-5-6', name: 'Opus 5.6', main: true },
+    { id: 'claude-opus-4-8', name: 'Opus 4.8', main: false },
+    { id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5', main: true },
+  ]);
+  expect(isClaudeModel('opus')).toBe(true);
+  expect(isClaudeModel('claude-opus-5-6')).toBe(true);
+  expect(isClaudeModel('claude-opus-5-6\n/exit')).toBe(false);
+  expect(isClaudeModel('gpt-5-codex')).toBe(false);
 });

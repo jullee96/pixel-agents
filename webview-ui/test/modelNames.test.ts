@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isCurrentModel,
   modelChoices,
   modelCounts,
   modelKind,
   modelLabel,
+  noteCatalog,
   noteRunningModels,
+  olderModels,
 } from '../src/components/modelNames.js';
 
 describe('model names (team panel)', () => {
@@ -42,5 +45,24 @@ describe('model names (team panel)', () => {
     ]);
     noteRunningModels(['claude-opus-5-10', 'claude-opus-5-9']); // minor versions compare as numbers
     expect(modelChoices()[1]).toEqual({ alias: 'opus', label: 'Opus 5.10' });
+  });
+
+  // After the alias test above: once Claude Code's catalog arrives, it is the list.
+  it("offers Claude Code's catalog once it arrives, a new model as soon as it is listed", () => {
+    noteCatalog([
+      { id: 'claude-opus-5-6', name: 'Opus 5.6', main: true },
+      { id: 'claude-sonnet-5-5', name: 'Sonnet 5.5', main: true },
+      { id: 'claude-opus-5-5', name: 'Opus 5.5', main: false },
+    ]);
+    expect(modelChoices()).toEqual([
+      { alias: 'claude-opus-5-6', label: 'Opus 5.6' },
+      { alias: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+    ]);
+    expect(olderModels()).toEqual([{ alias: 'claude-opus-5-5', label: 'Opus 5.5' }]);
+    noteCatalog([]); // an empty answer keeps what we had
+    expect(modelChoices()).toHaveLength(2);
+    expect(isCurrentModel('claude-opus-5-6', 'claude-opus-5-6')).toBe(true);
+    expect(isCurrentModel('claude-opus-5-6', 'claude-opus-5-5')).toBe(false);
+    expect(isCurrentModel('opus', 'claude-opus-5-5')).toBe(true);
   });
 });

@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 
-import { modelCounts, modelKind, modelLabel, noteRunningModels } from '../components/modelNames.js';
+import {
+  modelCounts,
+  modelKind,
+  modelLabel,
+  noteCatalog,
+  noteRunningModels,
+} from '../components/modelNames.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { seatLabel } from '../office/seatLaunch.js';
 import type { Character } from '../office/types.js';
@@ -110,6 +116,7 @@ export function TeamPanel({
     () =>
       transport.onMessage((msg) => {
         if (msg.type !== 'agentModel') return;
+        noteCatalog(msg.claudeModels);
         setModels((m) => (m[msg.agentId] === msg.model ? m : { ...m, [msg.agentId]: msg.model }));
       }),
     [],

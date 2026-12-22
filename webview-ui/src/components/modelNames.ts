@@ -50,19 +50,39 @@ function newer(a: string, b: string): boolean {
   return va[0] !== vb[0] ? va[0] > vb[0] : va[1] > vb[1];
 }
 
-export type ModelChoice = { alias: ModelAlias; label: string };
+/** What a menu sends (an alias, or a model id from Claude Code's catalog) and shows. */
+export type ModelChoice = { alias: string; label: string };
+
+/** A model Claude Code's /model picker offers (the server reads its catalog). */
+export type CatalogModel = { id: string; name: string; main: boolean };
 
 /** The newest model of each kind among the agents running now (the team panel reports them). */
 let running: Partial<Record<ModelAlias, string>> = {};
+/** Claude Code's own list for the account, newest models included as soon as it has them. */
+let catalog: CatalogModel[] = [];
 const listeners = new Set<() => void>();
 
-function buildChoices(): ModelChoice[] {
-  return KINDS.map((alias) => {
+type Snapshot = { choices: ModelChoice[]; older: ModelChoice[] };
+
+function build(): Snapshot {
+  if (catalog.some((m) => m.main)) {
+    const pick = (main: boolean) =>
+      catalog.filter((m) => m.main === main).map((m) => ({ alias: m.id, label: m.name }));
+    return { choices: pick(true), older: pick(false) };
+  }
+  // No catalog yet: the aliases, each with the version an agent runs now (or just its name).
+  const choices = KINDS.map((alias) => {
     const id = running[alias];
-    return { alias, label: id ? modelLabel(id) : KIND_NAMES[alias] };
+    return { alias: alias as string, label: id ? modelLabel(id) : KIND_NAMES[alias] };
   });
+  return { choices, older: [] };
 }
-let choices = buildChoices();
+let snapshot = build();
+
+function changed(): void {
+  snapshot = build();
+  for (const l of listeners) l();
+}
 
 /** Records the models the agents run now (their last replies'); others and '' are skipped. */
 export function noteRunningModels(ids: string[]): void {
@@ -75,22 +95,41 @@ export function noteRunningModels(ids: string[]): void {
   }
   if (KINDS.every((k) => next[k] === running[k])) return;
   running = next;
-  choices = buildChoices();
-  for (const l of listeners) l();
+  changed();
+}
+
+/** Records Claude Code's model catalog as an agentModel message carried it. */
+export function noteCatalog(models: CatalogModel[] | undefined): void {
+  if (!models?.length || JSON.stringify(models) === JSON.stringify(catalog)) return;
+  catalog = models;
+  changed();
 }
 
 /**
- * The models a menu offers, in its order: Claude Code's aliases, each labelled with the
- * version an agent runs now ("Opus 5.5"), or just its name when none does. Choosing one
- * still sends the alias, which Claude Code runs as the latest of that kind.
+ * The models a menu offers, in its order: Claude Code's main list (so Opus 5.6 is there the
+ * day Claude Code has it), or, before the catalog arrives, the aliases labelled with the
+ * versions agents run now. `older` is Claude Code's "more models".
  */
-export const modelChoices = (): ModelChoice[] => choices;
+export const modelChoices = (): ModelChoice[] => snapshot.choices;
+export const olderModels = (): ModelChoice[] => snapshot.older;
 
-export function useModelChoices(): ModelChoice[] {
-  return useSyncExternalStore((l) => {
-    listeners.add(l);
-    return () => {
-      listeners.delete(l);
-    };
-  }, modelChoices);
+/** Whether a choice is the model an agent runs: its exact id, or an alias of its kind. */
+export function isCurrentModel(choice: string, model: string | undefined): boolean {
+  if (!model) return false;
+  return choice.startsWith('claude-') ? choice === model : modelKind(model) === choice;
 }
+
+function useSnapshot(): Snapshot {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => {
+        listeners.delete(l);
+      };
+    },
+    () => snapshot,
+  );
+}
+
+export const useModelChoices = (): ModelChoice[] => useSnapshot().choices;
+export const useOlderModels = (): ModelChoice[] => useSnapshot().older;

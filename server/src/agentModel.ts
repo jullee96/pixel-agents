@@ -26,10 +26,55 @@ export function codexModels(
   }
 }
 
+export interface ClaudeModel {
+  id: string;
+  name: string;
+  /** In Claude Code's main list; the rest are its "more models" (older ones). */
+  main: boolean;
+}
+
+/**
+ * The models Claude Code's own /model picker offers an account, from the catalog it keeps
+ * refreshing from Anthropic (<config dir>/cache/model-catalog/<org>-…-cc.json): a new model
+ * shows up here once Claude Code has fetched it. [] when there is none yet.
+ */
+export function claudeModels(
+  configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
+): ClaudeModel[] {
+  const dir = path.join(configDir, 'cache', 'model-catalog');
+  try {
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('-cc.json') && !f.startsWith('tok-'))
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    for (const { f } of files) {
+      const models: unknown = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))?.catalog
+        ?.config?.models;
+      if (!Array.isArray(models)) continue;
+      return models
+        .filter((m) => typeof m?.id === 'string' && isClaudeModelId(m.id))
+        .map((m) => ({
+          id: m.id,
+          name: typeof m.name === 'string' && m.name ? m.name : m.id,
+          main: m.section === 'main',
+        }));
+    }
+  } catch {
+    // no catalog yet
+  }
+  return [];
+}
+
+/** A Claude model id, safe to type after /model or pass as --model. */
+const isClaudeModelId = (m: string) => /^claude-[a-z0-9-]{1,60}$/.test(m);
+
+/** An alias (opus, …) or a Claude model id, e.g. a new one from the catalog. */
+export const isClaudeModel = (m: string) => Object.hasOwn(MODEL_NAMES, m) || isClaudeModelId(m);
+
 export function launchModel(provider: string, model: unknown): string | undefined {
   if (typeof model !== 'string' || !model) return undefined;
-  const valid =
-    provider === 'codex' ? codexModels().includes(model) : Object.hasOwn(MODEL_NAMES, model);
+  const valid = provider === 'codex' ? codexModels().includes(model) : isClaudeModel(model);
   return valid ? model : undefined;
 }
 

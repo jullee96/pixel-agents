@@ -8,7 +8,14 @@ import { resendAgentActivity } from './agentActivityResend.js';
 import { buildAgentDiagnostics } from './agentDiagnostics.js';
 import { agentCwd, listFiles } from './agentFiles.js';
 import { savePickedLook } from './agentLooks.js';
-import { codexModels, lastModel, launchModel, MODEL_NAMES } from './agentModel.js';
+import {
+  claudeModels,
+  codexModels,
+  isClaudeModel,
+  lastModel,
+  launchModel,
+  MODEL_NAMES,
+} from './agentModel.js';
 import {
   agentNicknameMessages,
   agentRoleMessages,
@@ -45,6 +52,7 @@ import {
   transcriptCwd,
 } from './chatTranscript.js';
 import {
+  accountEnv,
   accountOfPid,
   addAccount,
   claudeAccountsMessage,
@@ -620,13 +628,23 @@ export function handleClientMessage(
     case 'requestAgentModel': {
       // Fork: the agent menu shows the model of its last reply.
       const agentId = msg.agentId as number;
-      const transcript = store.get(agentId)?.jsonlFile;
+      const agent = store.get(agentId);
+      const transcript = agent?.jsonlFile;
+      // Claude's list is the one Claude Code keeps for the account the agent runs on
+      // (agentId 0, a launch to come: the current account).
+      const account =
+        agent?.providerId === 'claude'
+          ? accountOfPid(ctx.ptyManager?.get(agentId)?.pid)
+          : undefined;
       send({
         type: 'agentModel',
         agentId,
         model: transcript ? lastModel(transcript) : '',
-        ...(agentId === 0 || store.get(agentId)?.providerId === 'codex'
-          ? { codexModels: codexModels() }
+        ...(agentId === 0 || agent?.providerId === 'codex' ? { codexModels: codexModels() } : {}),
+        ...(agentId === 0 || agent?.providerId === 'claude'
+          ? {
+              claudeModels: claudeModels(accountEnv(account ?? currentAccount()).CLAUDE_CONFIG_DIR),
+            }
           : {}),
       });
       break;
@@ -654,14 +672,14 @@ export function handleClientMessage(
         }
         break;
       }
-      if (!agent || !Object.hasOwn(MODEL_NAMES, model)) break;
+      if (!agent || typeof model !== 'string' || !isClaudeModel(model)) break;
       const teammate = agent.leadAgentId !== undefined && !ctx.ptyManager?.get(agentId);
       if (!teammate && agent.providerId !== 'claude') break;
       typeIntoAgent(
         ctx,
         agentId,
         `/model ${model}`,
-        `팀원 "${agent.agentName ?? ''}"의 모델을 ${MODEL_NAMES[model]}(으)로 바꿔 줘. ` +
+        `팀원 "${agent.agentName ?? ''}"의 모델을 ${MODEL_NAMES[model] ?? model}(으)로 바꿔 줘. ` +
           '팀원 모델은 네가 띄울 때 정하는 것이니, 하던 일이 끊기지 않게 판단해서 다시 띄워 줘.',
       );
       break;

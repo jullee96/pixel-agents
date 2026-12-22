@@ -39,14 +39,6 @@ export function seatOwners(
 /** The team lead who starts teammates, if the profile names one. */
 export const TEAM_LEAD = SITE.teamLead;
 
-/** The models a seat can be started on, the agent menu's order. */
-export const SEAT_MODELS: ReadonlyArray<readonly [string, string]> = [
-  ['opus', 'Opus'],
-  ['sonnet', 'Sonnet'],
-  ['haiku', 'Haiku'],
-  ['fable', 'Fable'],
-];
-
 interface SeatCandidate {
   id: number;
   isSubagent?: boolean;
