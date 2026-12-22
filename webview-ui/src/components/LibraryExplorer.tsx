@@ -143,27 +143,30 @@ export function LibraryExplorer({ active }: { active: string | null }) {
         </button>
       </div>
       <div className="lx-body" key={generation}>
-        {ARTIFACT_LIBRARY_URL && (
-          <a
-            className="lx-row lx-link"
-            href={ARTIFACT_LIBRARY_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            아티팩트 서가 ↗
-          </a>
-        )}
-        <div className="lx-section">폴더</div>
-        {LIBRARY_FOLDERS.map((f, i) => (
-          <Folder
-            key={f.path}
-            name={f.name}
-            path={f.path.replace(/\/+$/, '')}
-            depth={0}
-            active={active}
-            startOpen={i === 0}
-          />
-        ))}
+        {/* As wide as its longest name, so long names scroll sideways instead of being cut. */}
+        <div className="lx-tree">
+          {ARTIFACT_LIBRARY_URL && (
+            <a
+              className="lx-row lx-link"
+              href={ARTIFACT_LIBRARY_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              아티팩트 서가 ↗
+            </a>
+          )}
+          <div className="lx-section">폴더</div>
+          {LIBRARY_FOLDERS.map((f, i) => (
+            <Folder
+              key={f.path}
+              name={f.name}
+              path={f.path.replace(/\/+$/, '')}
+              depth={0}
+              active={active}
+              startOpen={i === 0}
+            />
+          ))}
+        </div>
       </div>
     </aside>
   );

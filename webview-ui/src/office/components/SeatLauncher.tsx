@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useCast } from '../../characters/castStore.js';
 import { characterLabel } from '../../characters/profiles.js';
 import { CharacterMugShot } from '../../components/CharacterMugShot.js';
-import type { ModelAlias } from '../../components/modelNames.js';
+import { type ModelAlias, useModelChoices } from '../../components/modelNames.js';
 import { transport } from '../../transport/index.js';
 import type { OfficeState } from '../engine/officeState.js';
 import type { SeatOwner } from '../seatLaunch.js';
@@ -44,6 +44,8 @@ const SEAT_CLIS: ReadonlyArray<readonly [string, string]> = [
  * picks its name, its character (none = the one it wore) and the CLI to come back in.
  */
 export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherProps) {
+  // The buttons show the version agents run now; the lead's request keeps the plain name.
+  const modelChoices = useModelChoices();
   const owner = seatOwners()[room];
   const [model, setModel] = useState<ModelAlias>('opus');
   // The name last given in this seat's role wins over the character's name in its title.
@@ -205,7 +207,7 @@ export function SeatLauncher({ room, x, y, officeState, onClose }: SeatLauncherP
                   className={model === k ? 'on' : ''}
                   onClick={() => setModel(k as ModelAlias)}
                 >
-                  {name}
+                  {modelChoices.find((c) => c.alias === k)?.label ?? name}
                 </button>
               ))}
             </div>

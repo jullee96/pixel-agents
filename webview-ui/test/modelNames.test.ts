@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { modelCounts, modelKind, modelLabel } from '../src/components/modelNames.js';
+import {
+  modelChoices,
+  modelCounts,
+  modelKind,
+  modelLabel,
+  noteRunningModels,
+} from '../src/components/modelNames.js';
 
 describe('model names (team panel)', () => {
   it('labels and colours Claude models, keeps others as they are', () => {
@@ -18,5 +24,23 @@ describe('model names (team panel)', () => {
       ['claude-sonnet-5-5', 1],
       ['gpt-5-codex', 1],
     ]);
+  });
+
+  it('labels each menu choice with the newest version running now, else just its name', () => {
+    noteRunningModels([
+      'claude-opus-4-6',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'gpt-5-codex',
+      '',
+    ]);
+    expect(modelChoices()).toEqual([
+      { alias: 'fable', label: 'Fable' },
+      { alias: 'opus', label: 'Opus 5.5' },
+      { alias: 'sonnet', label: 'Sonnet 5.5' },
+      { alias: 'haiku', label: 'Haiku' },
+    ]);
+    noteRunningModels(['claude-opus-5-10', 'claude-opus-5-9']); // minor versions compare as numbers
+    expect(modelChoices()[1]).toEqual({ alias: 'opus', label: 'Opus 5.10' });
   });
 });

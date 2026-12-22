@@ -9,7 +9,7 @@ import { getLaunchProvider, setLaunchProvider } from '../launchProvider.js';
 import { orgRoleNames, orgState, subscribeOrg } from '../org/orgStore.js';
 import { isBrowserRuntime } from '../runtime.js';
 import { DirectoryCharacterStrip } from './DirectoryCharacterStrip.js';
-import { MODELS } from './modelNames.js';
+import { useModelChoices } from './modelNames.js';
 import { Dropdown, DropdownItem } from './ui/Dropdown.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 
@@ -78,6 +78,7 @@ export function LaunchDrawer({
   pick,
   className = '',
 }: LaunchDrawerProps) {
+  const modelChoices = useModelChoices();
   const drawerRef = useRef<HTMLDivElement>(null);
   // The row whose pencil shows: the pencil hangs outside the drawer's right
   // border, level with the row. Kept until another row (or `+ Directory`) is
@@ -176,7 +177,7 @@ export function LaunchDrawer({
               ))}
             </datalist>
             <div role="radiogroup" aria-label="Model" className="flex gap-4">
-              {[{ alias: '', label: 'Default' }, ...MODELS].map(({ alias, label }) => (
+              {[{ alias: '', label: 'Default' }, ...modelChoices].map(({ alias, label }) => (
                 <button
                   key={alias}
                   type="button"

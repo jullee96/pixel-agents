@@ -8,7 +8,7 @@ import { isKoreanMode } from '../i18n/koreanMode.js';
 import { transport } from '../transport/index.js';
 import { claudeAccounts, subscribeUsage } from '../usage/usageStore.js';
 import { CharacterMugShot } from './CharacterMugShot.js';
-import { modelLabel, MODELS } from './modelNames.js';
+import { modelLabel, useModelChoices } from './modelNames.js';
 
 /** Its own words through 한국어 mode's dictionary: the menu holds the user's names and roles,
  *  so it is never run through the page translator (as the chat window). */
@@ -53,6 +53,7 @@ export function AgentMenu({
   onOpenChat,
   onClose,
 }: AgentMenuProps) {
+  const modelChoices = useModelChoices();
   const cast = useCast();
   const [panel, setPanel] = useState<Panel>('main');
   const [text, setText] = useState('');
@@ -282,7 +283,7 @@ export function AgentMenu({
                 : 'Typed into its terminal as /model: from its next reply on.',
             )}
           </p>
-          {MODELS.map(({ alias, label }) => (
+          {modelChoices.map(({ alias, label }) => (
             <button
               key={alias}
               type="button"

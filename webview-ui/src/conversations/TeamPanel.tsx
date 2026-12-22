@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { modelCounts, modelKind, modelLabel } from '../components/modelNames.js';
+import { modelCounts, modelKind, modelLabel, noteRunningModels } from '../components/modelNames.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { seatLabel } from '../office/seatLaunch.js';
 import type { Character } from '../office/types.js';
@@ -129,6 +129,9 @@ export function TeamPanel({
   const chars = agents
     .map((id) => officeState.characters.get(id))
     .filter((ch): ch is Character => ch !== undefined && !ch.isSubagent);
+  // Fork: the model menus label each kind with the version these agents run now.
+  const runningKey = chars.map((ch) => models[ch.id] ?? '').join(',');
+  useEffect(() => noteRunningModels(runningKey.split(',')), [runningKey]);
   if (chars.length === 0) return null;
   const leads = chars.filter((ch) => ch.isTeamLead);
   const inTeam = (ch: Character) =>

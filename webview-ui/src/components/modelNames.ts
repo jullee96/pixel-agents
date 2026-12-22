@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 /** Fork: how the office names an agent's model (its last reply's, e.g. claude-opus-5-5). */
 
 export type ModelAlias = (typeof KINDS)[number];
@@ -28,12 +30,67 @@ export function modelCounts(models: string[]): Array<[string, number]> {
   return [...counts].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
 
-/** The models the menu offers: Claude Code's aliases for the latest of each. */
-// ponytail: the versions are only labels (the alias always runs the latest); bump them
-// when a new model ships.
-export const MODELS: Array<{ alias: ModelAlias; label: string }> = [
-  { alias: 'fable', label: 'Fable 5.2' },
-  { alias: 'opus', label: 'Opus 5.5' },
-  { alias: 'sonnet', label: 'Sonnet 5.5' },
-  { alias: 'haiku', label: 'Haiku 5.5' },
-];
+const KIND_NAMES: Record<ModelAlias, string> = {
+  fable: 'Fable',
+  opus: 'Opus',
+  sonnet: 'Sonnet',
+  haiku: 'Haiku',
+};
+
+/** [major, minor] of a Claude model id (claude-opus-5-5 → [5, 5]); null for another. */
+function version(id: string): [number, number] | null {
+  const m = /^claude-[a-z]+-(\d+)-(\d+)/.exec(id);
+  return m ? [Number(m[1]), Number(m[2])] : null;
+}
+
+function newer(a: string, b: string): boolean {
+  const va = version(a);
+  const vb = version(b);
+  if (!va || !vb) return !!va;
+  return va[0] !== vb[0] ? va[0] > vb[0] : va[1] > vb[1];
+}
+
+export type ModelChoice = { alias: ModelAlias; label: string };
+
+/** The newest model of each kind among the agents running now (the team panel reports them). */
+let running: Partial<Record<ModelAlias, string>> = {};
+const listeners = new Set<() => void>();
+
+function buildChoices(): ModelChoice[] {
+  return KINDS.map((alias) => {
+    const id = running[alias];
+    return { alias, label: id ? modelLabel(id) : KIND_NAMES[alias] };
+  });
+}
+let choices = buildChoices();
+
+/** Records the models the agents run now (their last replies'); others and '' are skipped. */
+export function noteRunningModels(ids: string[]): void {
+  const next: Partial<Record<ModelAlias, string>> = {};
+  for (const id of ids) {
+    const kind = KINDS.find((k) => k === modelKind(id));
+    if (!kind) continue;
+    const cur = next[kind];
+    if (!cur || newer(id, cur)) next[kind] = id;
+  }
+  if (KINDS.every((k) => next[k] === running[k])) return;
+  running = next;
+  choices = buildChoices();
+  for (const l of listeners) l();
+}
+
+/**
+ * The models a menu offers, in its order: Claude Code's aliases, each labelled with the
+ * version an agent runs now ("Opus 5.5"), or just its name when none does. Choosing one
+ * still sends the alias, which Claude Code runs as the latest of that kind.
+ */
+export const modelChoices = (): ModelChoice[] => choices;
+
+export function useModelChoices(): ModelChoice[] {
+  return useSyncExternalStore((l) => {
+    listeners.add(l);
+    return () => {
+      listeners.delete(l);
+    };
+  }, modelChoices);
+}
