@@ -209,6 +209,27 @@ export function formatToolStatus(toolName: string, input: Record<string, unknown
   return hookProvider?.formatToolStatus(toolName, input) ?? `Using ${toolName}`;
 }
 
+/** The records Claude Code writes for a slash command typed into its terminal (/model, …):
+ *  the caveat (isMeta), the command's name and its output. A command that prompts the model
+ *  is followed by its reply, whose records start the turn on their own. */
+const LOCAL_COMMAND_ECHO =
+  /^\s*<(command-name|command-message|local-command-(stdout|stderr|caveat))>/;
+function isLocalCommandEcho(record: {
+  isMeta?: unknown;
+  message?: { content?: unknown };
+  content?: unknown;
+}): boolean {
+  if (record.isMeta) return true;
+  const content = record.message?.content ?? record.content;
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content) && content.length > 0 && content.every((b) => b?.type === 'text')
+        ? content.map((b) => String(b.text ?? '')).join('')
+        : '';
+  return LOCAL_COMMAND_ECHO.test(text);
+}
+
 export function processTranscriptLine(
   agentId: number,
   line: string,
@@ -399,7 +420,9 @@ export function processTranscriptLine(
       );
     } else if (record.type === 'progress') {
       processProgressRecord(agentId, record, agents, waitingTimers, permissionTimers);
-    } else if (record.type === 'user') {
+    } else if (record.type === 'user' && !record.isCompactSummary && !isLocalCommandEcho(record)) {
+      // Idle compaction writes its summary as a user record with no reply or turn_duration after it: not a new turn.
+      // Nor is a slash command run in the terminal (/model, …): its echo has no reply either.
       const content = record.message?.content ?? record.content;
       if (Array.isArray(content)) {
         const blocks = content as Array<{ type: string; tool_use_id?: string; content?: unknown }>;

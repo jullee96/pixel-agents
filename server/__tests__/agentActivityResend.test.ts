@@ -325,4 +325,62 @@ describe('resendAgentActivity', () => {
     expect(sent[0]).toMatchObject({ type: 'agentToolStart', id: 1 });
     expect(sent[1]).toMatchObject({ type: 'agentStatus', id: 2, status: 'waiting' });
   });
+
+  it('does not start a turn on an idle compaction summary', () => {
+    setHookProvider(claudeProvider);
+    const store = new AgentStateStore();
+    store.set(1, createTestAgent({ id: 1, isWaiting: true }));
+    const live: Array<Record<string, unknown>> = [];
+    store.on('broadcast', (m) => live.push(m as Record<string, unknown>));
+    processTranscriptLine(
+      1,
+      JSON.stringify({ type: 'user', isCompactSummary: true, message: { content: 'summary' } }),
+      store,
+      new Map(),
+      new Map(),
+    );
+    expect(live.some((m) => m.type === 'agentStatus' && m.status === 'active')).toBe(false);
+    expect(store.get(1)!.isWaiting).toBe(true);
+  });
+
+  it('does not start a turn on a slash command run in the terminal (/model)', () => {
+    setHookProvider(claudeProvider);
+    const store = new AgentStateStore();
+    store.set(1, createTestAgent({ id: 1, isWaiting: true }));
+    const live: Array<Record<string, unknown>> = [];
+    store.on('broadcast', (m) => live.push(m as Record<string, unknown>));
+    for (const record of [
+      {
+        type: 'user',
+        isMeta: true,
+        message: { content: '<local-command-caveat>Caveat</local-command-caveat>' },
+      },
+      {
+        type: 'user',
+        message: {
+          content:
+            '<command-name>/model</command-name>\n<command-args>claude-opus-5-6</command-args>',
+        },
+      },
+      {
+        type: 'user',
+        message: {
+          content: '<local-command-stdout>Set model to claude-opus-5-6</local-command-stdout>',
+        },
+      },
+    ]) {
+      processTranscriptLine(1, JSON.stringify(record), store, new Map(), new Map());
+    }
+    expect(live.some((m) => m.type === 'agentStatus' && m.status === 'active')).toBe(false);
+    expect(store.get(1)!.isWaiting).toBe(true);
+    // A typed prompt still starts one.
+    processTranscriptLine(
+      1,
+      JSON.stringify({ type: 'user', message: { content: 'hi' } }),
+      store,
+      new Map(),
+      new Map(),
+    );
+    expect(live.some((m) => m.type === 'agentStatus' && m.status === 'active')).toBe(true);
+  });
 });
